@@ -141,9 +141,8 @@ class PlatonicEncoder:
             h = np.tanh(self.W1 @ s + self.b1)
             return np.tanh(self.W2 @ h + self.b2).astype(np.float32)
         frame = self._state_to_frame(state)
-        self._frame_stack[:-1] = self._frame_stack[1:]
-        self._frame_stack[-1] = frame
-        x = torch.from_numpy(self._frame_stack[None, :, :, :])  # [1,4,84,84]
+        # Repeat frame as 4-stack (stateless, fast, no corruption from hypothetical target encodes)
+        x = torch.from_numpy(np.stack([frame, frame, frame, frame], axis=0)[None, :, :, :])  # [1,4,84,84]
         with torch.no_grad():
             z = self.mario_encoder(x).squeeze(0).cpu().numpy().astype(np.float32)  # 512
         emb = self.proj @ z
@@ -584,4 +583,73 @@ class HierarchicalApp(PongApp):
                 self.ball_vy=np.clip(self.ball_vy+((self.ball_y-self.paddle_y)/(self.PH/2))*2.5,-7,7)
                 self.hits+=1
                 self.low.learn(self.low_obs(), self.low_target(), pred=self.last_pred, punish=False)
-                self.high.learn(self.high_obs(), self.high_target(self.ball_y), pred=self.high_pred, punis
+                self.high.learn(self.high_obs(), self.high_target(self.ball_y), pred=self.high_pred, punish=False)
+        if self.ball_x < -20:
+            self.score_r+=1; self.misses+=1
+            self.low.learn(self.low_obs(), self.low_target(), pred=self.last_pred, punish=True)
+            self.high.learn(self.high_obs(), self.high_target(self.ball_y), pred=self.high_pred, punish=True)
+            self.reset_ball(direction=1)
+        if self.ball_x > self.W+20:
+            self.score_l+=1; self.reset_ball(direction=-1)
+
+        # low model learns physics ALWAYS incl. hidden (teacher label; obs masked when hidden -> learns temporal carry in z)
+        # target includes next Platonic embedding (world model predicts next embedding)
+        if self.frame%4==0:
+            self.low.learn(self.low_obs(), self.low_target(), pred=self.last_pred, punish=True)
+
+    def draw(self):
+        c=self.canvas; c.delete("all")
+        # Clean court only: center dashes, paddles, ball. No overlays on the left.
+        for y in range(0,self.H,20): c.create_rectangle(self.W//2-2,y,self.W//2+2,y+10,fill="#23314f",outline="")
+        # paddles
+        c.create_rectangle(20,self.paddle_y-self.PH/2,20+self.PW,self.paddle_y+self.PH/2,fill="#7cf4a5",outline="")
+        c.create_rectangle(self.W-20-self.PW,self.ai_y-self.PH/2,self.W-20,self.ai_y+self.PH/2,fill="#ff8ea1",outline="")
+        # ball (or ? when occluded — game state, not an overlay)
+        if self.ball_visible():
+            c.create_oval(self.ball_x-self.BALL_R,self.ball_y-self.BALL_R,self.ball_x+self.BALL_R,self.ball_y+self.BALL_R,fill="#f7fbff",outline="")
+        else:
+            c.create_oval(self.ball_x-self.BALL_R-4,self.ball_y-self.BALL_R-4,self.ball_x+self.BALL_R+4,self.ball_y+self.BALL_R+4,outline="#ffcc66",width=2)
+            c.create_text(self.ball_x,self.ball_y,text="?",fill="#ffcc66",font=("Consolas",16,"bold"))
+        pred_by=float(np.clip((self.last_pred[0]*0.5+0.5)*self.H,0,self.H))
+        rate=(self.hits/max(1,self.hits+self.misses))*100
+        low_err = abs(pred_by - self.ball_y)
+        high_err = abs(self.subgoal_y - self.true_intercept_y) if getattr(self,'true_intercept_y',None) is not None else -1
+        true_emb = self.platonic.encode(self.world_state())
+        pred_emb = self.last_pred[2:2+EMB_DIM] if len(self.last_pred) >= 2+EMB_DIM else np.zeros(EMB_DIM,dtype=np.float32)
+        emb_err = float(np.mean(np.abs(pred_emb - true_emb)))
+        self.info.config(text=(
+            f"HIERARCHICAL GRM-I (Platonic emb{EMB_DIM} from {self.platonic.source}) | HIGH subgoal={self.subgoal_name} y={self.subgoal_y:.0f} err={high_err:.0f}px pLoss={self.high.platonic_loss:.3f} nm={self.high.neuromod:.2f} | "
+            f"LOW pred={pred_by:.0f} ball_y={self.ball_y:.0f} err={low_err:.0f}px emb_err={emb_err:.3f} pLoss={self.low.platonic_loss:.3f} nm={self.low.neuromod:.2f}\n"
+            f"hits={self.hits} misses={self.misses} rate={rate:.1f}% | MAPMEM-HC slots={len(self.hc_keys)} pred={self.hc_pred_by if self.hc_pred_by is None else round(self.hc_pred_by)} HCerr={getattr(self,'hc_err_px',None) if getattr(self,'hc_err_px',None) is None else round(self.hc_err_px)}px dist={self.hc_dist if self.hc_dist is None else round(self.hc_dist,2)} | every NLM=AdelicNN | S=save [{self.save_status}]"
+        ))
+        if self.frame % 6 == 0 and hasattr(self, 'pred_panel'):
+            wm_err = abs(self.wm_pred_by - self.ball_y) if getattr(self,'wm_pred_by',None) is not None else -1
+            self.pred_panel.config(text=(
+                f"WORLD MODEL\nsource: {self.wm_source}\nconf: {self.wm_conf:.2f}\n"
+                f"pred_y: {self.wm_pred_by if self.wm_pred_by is None else round(self.wm_pred_by)}\n"
+                f"true_y: {round(self.ball_y)}  err: {wm_err:.0f}px\n\n"
+                f"LOW (parametric)\npred: {round(pred_by)}  err: {low_err:.0f}px\n"
+                f"platonic loss: {self.low.platonic_loss:.3f}\nneuromod: {self.low.neuromod:.2f}  punish: {self.low.punish_count}\n\n"
+                f"MAPMEM-HC (memory)\npred: {self.hc_pred_by if self.hc_pred_by is None else round(self.hc_pred_by)}\n"
+                f"err: {getattr(self,'hc_err_px',None) if getattr(self,'hc_err_px',None) is None else round(self.hc_err_px)}px  dist: {self.hc_dist if self.hc_dist is None else round(self.hc_dist,2)}\n"
+                f"spread: {self.hc_spread if self.hc_spread is None else round(self.hc_spread,1)}px  trust: {self.mem_trust:.2f}\nslots: {len(self.hc_keys)} (bad mem -> LOW takes over)\n\n"
+                f"HIGH (subgoal)\ny: {round(self.subgoal_y)} ({self.subgoal_name})  err: {high_err:.0f}px\n"
+                f"platonic loss: {self.high.platonic_loss:.3f}\nneuromod: {self.high.neuromod:.2f}  punish: {self.high.punish_count}\n\n"
+                f"Rule: wronger pred -> higher platonic loss -> higher neuromod punishment\n"
+                f"emb_err(LOW): {emb_err:.3f}\n"
+                f"Platonic src: {self.platonic.source}"
+            ))
+
+    def loop(self):
+        if self.running:
+            for _ in range(2): self.step_env(); self.frame+=1
+            if self.frame-self.last_save>=2000:
+                try: self.save_weights()
+                except Exception: pass
+            self.draw()
+        self.root.after(16,self.loop)
+
+def main():
+    app=HierarchicalApp(); app.root.mainloop()
+
+if __name__=='__main__': main()

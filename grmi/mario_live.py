@@ -1,26 +1,33 @@
-"""MAPMEM-HC agent playing real Super Mario Bros (gym_super_mario_bros), live.
+"""Live Super Mario Bros player using ALL trained PPO weights (platonic representation + policy).
 
-World model = episodic HC transition memory (no HDC):
-  key   = downsampled frame grid + info features (velocity proxy, status)
-  value = Δx progress, env reward, coin gain, death
-Action selection: for each candidate action, retrieve top-5 similar slots
-stored for that action, score = weighted avg reward (+progress bonus).
-Epsilon-greedy exploration decays; wrong predictions -> negative reward stored.
-Learns from death experiences: recent decisions before death are stored as
-death-risk transitions so similar states avoid the same action next time.
-Checkpoints: saves/loads memory + stats every checkpoint (death/flag/episode).
+- Loads all trained PPO models from Super-mario-bros-PPO-pytorch-master/trained_models.
+- Uses the PPO conv encoder latent (512-d) as the platonic world representation.
+- Uses the PPO actor head for action selection (greedy, fast).
+- Selects the matching world/stage weight from game info; falls back to world 1-1.
+- Observation preprocessing matches training: grayscale 84x84 /255, skip-4 with max-pool.
 
 Run live:  python -m grmi.mario_live
 Headless:  python -m grmi.mario_live --test
 """
 from __future__ import annotations
-import sys, random, os
+import sys, random, os, time
 import numpy as np
 
-WEIGHTS_PATH = os.path.join(os.path.dirname(__file__), "mario_mapmem_checkpoint.npz")
+try:
+    import torch
+    import torch.nn as nn
+    import torch.nn.functional as F
+except Exception:
+    torch = None
+    nn = None
+    F = None
 
-ACTIONS = [[], ["right"], ["right", "A"], ["A"], ["right", "B"], ["right", "A", "B"]]
-ACTION_NAMES = ["noop", "RIGHT", "RIGHT+JUMP", "JUMP", "RUN", "RUN+JUMP"]
+from gym_super_mario_bros.actions import SIMPLE_MOVEMENT
+
+ACTIONS = SIMPLE_MOVEMENT
+ACTION_NAMES = [str(a) for a in ACTIONS]
+MARIO_PPO_WEIGHTS_DIR = r"C:\Users\ola\downloads\Super-mario-bros-PPO-pytorch-master\trained_models"
+WEIGHTS_LOG = os.path.join(os.path.dirname(__file__), "mario_ppo_play_stats.npz")
 
 
 def make_env():
@@ -30,310 +37,264 @@ def make_env():
     return JoypadSpace(env, ACTIONS)
 
 
-def frame_features(frame, info):
-    """frame [240,256,3] -> key vector: 12x16 grid means + info features."""
-    g = frame.mean(axis=2).astype(np.float32)  # [240,256]
-    # block-mean to [12,16]
-    g = g.reshape(12, 20, 16, 16).mean(axis=(1, 3)) / 255.0  # [12,16]
-    info_f = np.array([
-        info.get("x_pos", 0) % 64 / 64.0,
-        info.get("y_pos", 0) / 240.0,
-        info.get("status_value", 0) / 2.0,
-    ], dtype=np.float32)
-    return np.concatenate([g.ravel(), info_f]).astype(np.float32)
+class PPO(nn.Module if nn is not None else object):
+    def __init__(self, num_inputs, num_actions):
+        if nn is None:
+            return
+        super(PPO, self).__init__()
+        self.conv1 = nn.Conv2d(num_inputs, 32, 3, stride=2, padding=1)
+        self.conv2 = nn.Conv2d(32, 32, 3, stride=2, padding=1)
+        self.conv3 = nn.Conv2d(32, 32, 3, stride=2, padding=1)
+        self.conv4 = nn.Conv2d(32, 32, 3, stride=2, padding=1)
+        self.linear = nn.Linear(32 * 6 * 6, 512)
+        self.critic_linear = nn.Linear(512, 1)
+        self.actor_linear = nn.Linear(512, num_actions)
+
+    def encode(self, x):
+        x = F.relu(self.conv1(x))
+        x = F.relu(self.conv2(x))
+        x = F.relu(self.conv3(x))
+        x = F.relu(self.conv4(x))
+        return self.linear(x.view(x.size(0), -1))  # 512-d platonic latent
+
+    def forward(self, x):
+        z = self.encode(x)
+        return self.actor_linear(z), self.critic_linear(z), z
 
 
-class HCAgent:
-    def __init__(self, seed=0):
-        random.seed(seed); np.random.seed(seed)
-        self.slots = [[] for _ in ACTIONS]      # per-action list of keys
-        self.vals = [[] for _ in ACTIONS]       # per-action list of values [reward, dx, died]
-        self._cache = [None]*len(ACTIONS); self._dirty = [True]*len(ACTIONS)
-        self.eps = 0.30
-        self.last_info = {}
-        self.episode = 1
-        self.wins = 0
-        self.deaths = 0
-        self.checkpoints = 0
-        self.best_x = 0
-        self.recent = []  # recent (key, action, rew, dx) for death-cause learning
-        self.loaded = self.load_checkpoint()
-
-    def _arrays(self, a):
-        if self._dirty[a] or self._cache[a] is None:
-            if self.slots[a]:
-                self._cache[a] = (np.stack(self.slots[a]), np.stack(self.vals[a]))
-            else:
-                self._cache[a] = (None, None)
-            self._dirty[a] = False
-        return self._cache[a]
-
-    def store(self, key, action, value):
-        v = np.asarray(value, dtype=np.float32)
-        copies = 3 if v[2] > 0 else 1  # death experiences weighted x3: "last time I died here"
-        for _ in range(copies):
-            self.slots[action].append(key); self.vals[action].append(v)
-        self._dirty[action] = True
-        if len(self.slots[action]) > 12000:
-            self.slots[action] = self.slots[action][-10000:]; self.vals[action] = self.vals[action][-10000:]
-
-    def predict_action_value(self, key, action):
-        K, V = self._arrays(action)
-        if K is None: return None, 1e9
-        d = np.linalg.norm(K - key, axis=1)
-        if len(d) > 5:
-            idx = np.argpartition(d, 5)[:5]; idx = idx[np.argsort(d[idx])]
-        else:
-            idx = np.argsort(d)
-        w = 1.0/(d[idx]+0.05); w = w/w.sum()
-        pred = (V[idx]*w[:, None]).sum(0)
-        return pred, float(d[idx[0]])
-
-    def choose(self, key):
-        if random.random() < self.eps:
-            a = random.randrange(len(ACTIONS))
-            return a, "explore", 1e9, None
-        best, best_s, best_d, best_p = 1, -1e18, 1e9, None
-        priors = [0.0, 0.3, 0.25, 0.1, 0.35, 0.3]
-        for a in range(len(ACTIONS)):
-            pred, dist = self.predict_action_value(key, a)
-            if pred is None:
-                s = priors[a]
-            else:
-                # reward + progress - predicted death risk (from similar past deaths). Avoid repeating deaths.
-                s = float(pred[0]) + 0.02*float(pred[1]) - 4.0*float(pred[2]) + priors[a]*0.05
-            if s > best_s: best, best_s, best_d, best_p = a, s, dist, pred
-        src = "HCmem" if best_p is not None else "prior"
-        return best, src, best_d, best_p
-
-    def decay_eps(self):
-        self.eps = max(0.05, self.eps*0.97)
-
-    def note_decision(self, key, action, rew, dx):
-        self.recent.append((np.asarray(key, dtype=np.float32), int(action), float(rew), float(dx)))
-        if len(self.recent) > 24:
-            self.recent = self.recent[-24:]
-
-    def learn_from_death(self):
-        """Store recent decisions leading to death as bad experiences.
-        This teaches: 'at this time/state I did action X and died -> avoid X there'."""
-        if not self.recent: return 0
-        n = 0
-        # Mark last decisions as increasingly responsible for the death.
-        tail = self.recent[-12:]
-        for i, (key, action, rew, dx) in enumerate(tail):
-            severity = (i + 1) / len(tail)  # later steps closer to death => stronger
-            death_value = [min(float(rew), -1.0) * severity - 2.0 * severity, float(dx) * (1.0 - 0.5 * severity), 1.0]
-            # Store multiple copies for stronger memory of death-causing context.
-            copies = 2 + int(3 * severity)
-            v = np.asarray(death_value, dtype=np.float32)
-            for _ in range(copies):
-                self.slots[action].append(key); self.vals[action].append(v)
-            self._dirty[action] = True
-            n += copies
-        for a in range(len(ACTIONS)):
-            if len(self.slots[a]) > 12000:
-                self.slots[a] = self.slots[a][-10000:]; self.vals[a] = self.vals[a][-10000:]
-                self._dirty[a] = True
-        self.recent = []
-        return n
-
-    def checkpoint_path(self, name=None):
-        if name:
-            return os.path.join(os.path.dirname(__file__), name)
-        return WEIGHTS_PATH
-
-    def save_checkpoint(self, reason="manual", name=None):
-        path = self.checkpoint_path(name)
-        payload = {
-            "eps": np.array([self.eps], dtype=np.float32),
-            "episode": np.array([self.episode], dtype=np.int32),
-            "wins": np.array([self.wins], dtype=np.int32),
-            "deaths": np.array([self.deaths], dtype=np.int32),
-            "checkpoints": np.array([self.checkpoints], dtype=np.int32),
-            "best_x": np.array([self.best_x], dtype=np.int32),
-            "reason": np.array([reason]),
-        }
-        for a in range(len(ACTIONS)):
-            if self.slots[a]:
-                payload[f"k_{a}"] = np.stack(self.slots[a]).astype(np.float32)
-                payload[f"v_{a}"] = np.stack(self.vals[a]).astype(np.float32)
-            else:
-                payload[f"k_{a}"] = np.zeros((0, 195), dtype=np.float32)
-                payload[f"v_{a}"] = np.zeros((0, 3), dtype=np.float32)
-        np.savez(path, **payload)
-        self.checkpoints += 1
-        return path
-
-    def load_checkpoint(self, path=None):
-        path = path or WEIGHTS_PATH
-        if not os.path.exists(path):
-            return False
-        try:
-            data = np.load(path, allow_pickle=True)
-            for a in range(len(ACTIONS)):
-                k = data.get(f"k_{a}")
-                v = data.get(f"v_{a}")
-                if k is not None and len(k):
-                    self.slots[a] = [k[i].astype(np.float32) for i in range(len(k))]
-                    self.vals[a] = [v[i].astype(np.float32) for i in range(len(v))]
-                    self._dirty[a] = True
-            if "eps" in data: self.eps = float(data["eps"][0])
-            if "episode" in data: self.episode = int(data["episode"][0])
-            if "wins" in data: self.wins = int(data["wins"][0])
-            if "deaths" in data: self.deaths = int(data["deaths"][0])
-            if "checkpoints" in data: self.checkpoints = int(data["checkpoints"][0])
-            if "best_x" in data: self.best_x = int(data["best_x"][0])
-            print(f"[mario] loaded checkpoint {path} slots={sum(len(s) for s in self.slots)} ep={self.episode} best_x={self.best_x}", flush=True)
-            return True
-        except Exception as e:
-            print("[mario] checkpoint load failed:", e, flush=True)
-            return False
+def process_frame(frame):
+    # same as PPO project: RGB->gray, resize 84x84, /255, shape [1,84,84]
+    if frame is None:
+        return np.zeros((1, 84, 84), dtype=np.float32)
+    g = frame.mean(axis=2).astype(np.float32)  # grayscale
+    ys = (np.linspace(0, g.shape[0] - 1, 84)).astype(np.int32)
+    xs = (np.linspace(0, g.shape[1] - 1, 84)).astype(np.int32)
+    g = g[np.ix_(ys, xs)] / 255.0
+    return g[None, :, :].astype(np.float32)
 
 
-def run_episode_headless(env, agent, max_decisions=800):
-    out = env.reset(); obs = out[0] if isinstance(out, tuple) else out
-    info = {}
-    # get info via a noop step? reset info not returned in this API variant; use defaults
-    key = frame_features(obs, info)
-    total_r = 0.0; max_x = 0
-    for t in range(max_decisions):
-        a, src, dist, pred = agent.choose(key)
-        rew = 0.0; dx = 0.0; died = 0.0; done = False
-        prev_x = info.get("x_pos", 40) if info else 40
-        for _ in range(4):  # frame skip 4
-            out = env.step(a)
-            obs, r = out[0], out[1]
+class SkipFrameStack:
+    """Matches PPO training: skip=4, max-pool last 2 frames, stack of 4."""
+    def __init__(self, skip=4):
+        self.skip = skip
+        self.states = np.zeros((skip, 84, 84), dtype=np.float32)
+
+    def reset(self, obs):
+        state = process_frame(obs)
+        self.states = np.concatenate([state for _ in range(self.skip)], 0)
+        return self.states[None, :, :, :].astype(np.float32)
+
+    def step(self, env, action):
+        total_reward = 0.0
+        last_states = []
+        done = False
+        info = {}
+        obs = None
+        for i in range(self.skip):
+            out = env.step(action)
+            obs = out[0]
+            total_reward += float(out[1])
             done = bool(out[2]) if len(out) > 2 else False
             info = out[-1] if isinstance(out[-1], dict) else {}
-            rew += float(r)
-            if done: break
-        dx = float(info.get("x_pos", prev_x) - prev_x)
-        max_x = max(max_x, int(info.get("x_pos", 0)))
-        died = 1.0 if (info.get("is_dead") or info.get("is_dying")) else 0.0
-        agent.store(key, a, [rew, dx, died])
-        agent.note_decision(key, a, rew, dx)
-        total_r += rew
+            state = process_frame(obs)
+            if i >= self.skip / 2:
+                last_states.append(state)
+            if done:
+                break
         if done:
-            if died or not info.get("flag_get"):
-                agent.learn_from_death()
-            break
-        key = frame_features(obs, info)
-    agent.decay_eps()
-    agent.best_x = max(agent.best_x, max_x)
-    if info.get("flag_get"):
-        agent.wins += 1
-    if info.get("is_dead") or info.get("is_dying") or (not info.get("flag_get")):
-        # count death-like episode ends as deaths for checkpoint naming/stats
-        if not info.get("flag_get"):
-            agent.deaths += 1
-    agent.episode += 1
-    agent.save_checkpoint(reason="episode_end", name="mario_mapmem_checkpoint.npz")
-    # also save a numbered checkpoint per episode milestone
-    agent.save_checkpoint(reason=f"ep_{agent.episode-1}", name=f"mario_checkpoint_ep{agent.episode-1:04d}.npz")
-    return {"reward": total_r, "max_x": max_x, "coins": info.get("coins",0), "flag": bool(info.get("flag_get")), "score": info.get("score",0)}
+            # don't auto-reset here; caller handles reset (keeps control)
+            if last_states:
+                max_state = np.max(np.concatenate(last_states, 0), 0)
+            else:
+                max_state = process_frame(obs)[0]
+            self.states[:-1] = self.states[1:]
+            self.states[-1] = max_state
+            return self.states[None, :, :, :].astype(np.float32), total_reward, True, info, obs
+        max_state = np.max(np.concatenate(last_states, 0), 0)
+        self.states[:-1] = self.states[1:]
+        self.states[-1] = max_state
+        return self.states[None, :, :, :].astype(np.float32), total_reward, False, info, obs
 
 
-def test(episodes=60):
-    env = make_env(); agent = HCAgent()
-    xs = []
-    for ep in range(episodes):
-        res = run_episode_headless(env, agent)
-        xs.append(res["max_x"])
-        if (ep+1) % 10 == 0:
-            print(f"ep {ep+1:3d} max_x={res['max_x']} coins={res['coins']} flag={res['flag']} eps={agent.eps:.2f} "
-                  f"avg_max_x_last10={np.mean(xs[-10:]):.0f} slots={sum(len(s) for s in agent.slots)} "
-                  f"best_x={agent.best_x} ckpt={agent.checkpoints}", flush=True)
-    print("TEST DONE best_x=", max(xs) if xs else agent.best_x)
-    env.close()
+class AllWeightsAgent:
+    def __init__(self, weights_dir=MARIO_PPO_WEIGHTS_DIR, device=None):
+        self.device = device or (torch.device("cuda") if (torch and torch.cuda.is_available()) else torch.device("cpu"))
+        self.models = {}  # (world,stage) -> PPO
+        self.sources = []
+        self.active_key = (1, 1)
+        self.active_name = "none"
+        self.last_latent_norm = 0.0
+        self.last_value = 0.0
+        self.load_all(weights_dir)
+
+    def load_all(self, weights_dir):
+        if torch is None or nn is None or not os.path.isdir(weights_dir):
+            print("[mario] torch/weights unavailable", flush=True)
+            return
+        files = [f for f in sorted(os.listdir(weights_dir)) if f.startswith("ppo_super_mario_bros_") and os.path.isfile(os.path.join(weights_dir, f))]
+        for fname in files:
+            # parse world_stage
+            parts = fname.replace("ppo_super_mario_bros_", "").split("_")
+            if len(parts) < 2:
+                continue
+            try:
+                w, s = int(parts[0]), int(parts[1])
+            except Exception:
+                continue
+            path = os.path.join(weights_dir, fname)
+            try:
+                model = PPO(4, len(ACTIONS))
+                sd = torch.load(path, map_location=self.device)
+                model.load_state_dict(sd)
+                model.to(self.device).eval()
+                for p in model.parameters():
+                    p.requires_grad_(False)
+                self.models[(w, s)] = model
+                self.sources.append(fname)
+            except Exception as e:
+                print(f"[mario] skip weight {fname}: {e}", flush=True)
+        print(f"[mario] loaded {len(self.models)} trained PPO weights (all worlds/stages) from {weights_dir}", flush=True)
+
+    def select_model(self, info):
+        w = int(info.get("world", 1) or 1)
+        s = int(info.get("stage", 1) or 1)
+        key = (w, s)
+        if key in self.models:
+            self.active_key = key
+            self.active_name = f"ppo_super_mario_bros_{w}_{s}"
+            return self.models[key]
+        # fallback preference: same world stage 1, then 1-1
+        for cand in [(w, 1), (1, 1)]:
+            if cand in self.models:
+                self.active_key = cand
+                self.active_name = f"ppo_super_mario_bros_{cand[0]}_{cand[1]} (fallback for {w}-{s})"
+                return self.models[cand]
+        # any
+        if self.models:
+            k = sorted(self.models.keys())[0]
+            self.active_key = k
+            self.active_name = f"ppo_super_mario_bros_{k[0]}_{k[1]} (fallback)"
+            return self.models[k]
+        return None
+
+    def act(self, state_np, info):
+        model = self.select_model(info)
+        if model is None:
+            return 1, 0.0, 0.0  # default RIGHT
+        state = torch.from_numpy(state_np).to(self.device)
+        with torch.no_grad():
+            logits, value, z = model(state)
+            policy = F.softmax(logits, dim=1)
+            action = int(torch.argmax(policy, dim=1).item())
+            self.last_latent_norm = float(z.norm(dim=1).item())
+            self.last_value = float(value.squeeze().item())
+        return action, self.last_latent_norm, self.last_value
 
 
-def run_live(episodes_cap=None):
+def run_live():
     import tkinter as tk
     from PIL import Image, ImageTk
-    env = make_env(); agent = HCAgent()
-    root = tk.Tk(); root.title("GRM-I MAPMEM-HC playing Super Mario Bros — LIVE")
+
+    env = make_env()
+    agent = AllWeightsAgent()
+    stacker = SkipFrameStack(skip=4)
+
+    root = tk.Tk(); root.title("Super Mario PPO (ALL trained weights, platonic latent) — LIVE")
     canvas = tk.Canvas(root, width=512, height=480, bg="#000", highlightthickness=0); canvas.pack(side="left")
-    side = tk.Frame(root, bg="#0b1020", width=340); side.pack(side="right", fill="y")
-    tk.Label(side, text="MAPMEM-HC MARIO AGENT", fg="#7cf4a5", bg="#0b1020", font=("Consolas",12,"bold")).pack(pady=6)
+    side = tk.Frame(root, bg="#0b1020", width=380); side.pack(side="right", fill="y")
+    tk.Label(side, text="MARIO PPO — ALL TRAINED WEIGHTS", fg="#7cf4a5", bg="#0b1020", font=("Consolas",12,"bold")).pack(pady=6)
     panel = tk.Label(side, text="starting…", fg="#d7e2ff", bg="#0b1020", font=("Consolas",10), anchor="nw", justify="left")
     panel.pack(padx=8, anchor="nw")
-    state = {"img":None, "running":True, "last_save":"loaded" if agent.loaded else "new", "last_death_learn":0}
+
     out = env.reset(); obs = out[0] if isinstance(out, tuple) else out
-    info = {}; key = frame_features(obs, info)
+    info = {}
+    state = stacker.reset(obs)
+    ui = {"img": None, "running": True, "steps": 0, "episodes": 1, "wins": 0, "deaths": 0, "best_x": 0, "last_reward": 0.0, "action": 0}
 
-    def do_save(reason="manual"):
-        p = agent.save_checkpoint(reason=reason, name="mario_mapmem_checkpoint.npz")
-        # numbered checkpoint file for this episode/checkpoint event
-        cp_name = f"mario_checkpoint_ep{agent.episode:04d}.npz"
-        agent.save_checkpoint(reason=reason, name=cp_name)
-        state["last_save"] = f"{reason} ep{agent.episode} ({os.path.basename(p)})"
-        print(f"[mario] saved checkpoint reason={reason} ep={agent.episode} slots={sum(len(s) for s in agent.slots)}", flush=True)
+    def reset_episode():
+        nonlocal obs, info, state
+        out = env.reset(); obs = out[0] if isinstance(out, tuple) else out
+        info = {}
+        state = stacker.reset(obs)
 
-    def step_decision():
-        nonlocal obs, info, key
-        a, src, dist, pred = agent.choose(key)
-        rew=0.0; prev_x = info.get("x_pos",40) if info else 40; done=False
-        for _ in range(4):
-            out = env.step(a); obs = out[0]; rew += float(out[1])
-            done = bool(out[2]) if len(out)>2 else False
-            info = out[-1] if isinstance(out[-1], dict) else {}
-            if done: break
-        dx = float(info.get("x_pos",prev_x)-prev_x)
-        died = 1.0 if (info.get("is_dead") or info.get("is_dying")) else 0.0
-        agent.store(key, a, [rew, dx, died])
-        agent.note_decision(key, a, rew, dx)
-        x_pos = int(info.get("x_pos", 0))
-        agent.best_x = max(agent.best_x, x_pos)
-        if info.get("flag_get"): agent.wins += 1
-        if died: agent.deaths += 1
-        if done:
-            learned = 0
-            if died or not info.get("flag_get"):
-                learned = agent.learn_from_death()
-                state["last_death_learn"] = learned
-            agent.decay_eps()
-            reason = "flag_checkpoint" if info.get("flag_get") else ("death" if died else "episode_end")
-            do_save(reason=reason)
-            agent.episode += 1
-            out = env.reset(); obs = out[0] if isinstance(out, tuple) else out; info={}
-            agent.recent = []
-        key = frame_features(obs, info)
-        return a, src, dist, pred, rew, died
+    def tick():
+        nonlocal obs, info, state
+        if not ui["running"]:
+            return
+        # run a few decisions per UI tick for speed
+        for _ in range(2):
+            action, z_norm, val = agent.act(state, info)
+            ui["action"] = action
+            next_state, reward, done, info, obs = stacker.step(env, action)
+            state = next_state
+            ui["steps"] += 1
+            ui["last_reward"] = reward
+            x = int(info.get("x_pos", 0))
+            ui["best_x"] = max(ui["best_x"], x)
+            if info.get("flag_get"):
+                ui["wins"] += 1
+                ui["episodes"] += 1
+                reset_episode()
+                break
+            if done:
+                ui["deaths"] += 1
+                ui["episodes"] += 1
+                reset_episode()
+                break
 
-    def show(action, src, dist, pred, rew, died):
-        img = Image.fromarray(obs).resize((512,480))
-        state["img"] = ImageTk.PhotoImage(img)
-        canvas.delete("all"); canvas.create_image(0,0,image=state["img"],anchor="nw")
-        pred_txt = "—" if pred is None else f"r={pred[0]:.2f} dx={pred[1]:.0f} death_risk={pred[2]:.2f}"
+        img = Image.fromarray(obs).resize((512, 480))
+        ui["img"] = ImageTk.PhotoImage(img)
+        canvas.delete("all"); canvas.create_image(0, 0, image=ui["img"], anchor="nw")
+        action = ui["action"]
         panel.config(text=(
-            f"episode: {agent.episode}   wins: {agent.wins}   deaths: {agent.deaths}\n"
-            f"x_pos: {info.get('x_pos','?')}  best_x: {agent.best_x}\n"
-            f"coins: {info.get('coins','?')}  score: {info.get('score','?')}\n"
-            f"action: {ACTION_NAMES[action]} ({src})  dist={dist if dist>900 else round(dist,2)}\n"
-            f"HC predicted: {pred_txt}  last_reward={rew:.2f}\n"
-            f"epsilon: {agent.eps:.2f}\nslots: {sum(len(s) for s in agent.slots)}  checkpoints: {agent.checkpoints}\n"
-            f"death-learn slots: {state['last_death_learn']}  last_save: {state['last_save']}\n\n"
-            f"World model = episodic HC transition memory\n(no HDC). Past death experiences are stored\nas death-risk slots so same action is avoided\nin similar states. S=save checkpoint."
+            f"world-stage: {info.get('world','?')}-{info.get('stage','?')}  status: {info.get('status','?')}\n"
+            f"x_pos: {info.get('x_pos','?')}  best_x: {ui['best_x']}  flag: {info.get('flag_get', False)}\n"
+            f"coins: {info.get('coins','?')}  score: {info.get('score','?')}  time: {info.get('time','?')}\n"
+            f"episodes: {ui['episodes']}  wins: {ui['wins']}  deaths: {ui['deaths']}\n\n"
+            f"active weight: {agent.active_name}\n"
+            f"weights loaded: {len(agent.models)} / {len(agent.sources)}\n"
+            f"action: {ACTION_NAMES[action]}\n"
+            f"platonic latent |z|: {agent.last_latent_norm:.2f}  value: {agent.last_value:.3f}\n"
+            f"last reward: {ui['last_reward']:.2f}\n\n"
+            f"Platonic = PPO conv encoder latent (512-d)\nfrom ALL trained world/stage weights.\nPolicy = PPO actor head (argmax, fast)."
         ))
+        root.after(1, tick)
 
     def on_close():
-        state["running"] = False
-        try: do_save(reason="close")
-        except Exception: pass
+        ui["running"] = False
         try: env.close()
         except Exception: pass
         root.destroy()
-
     root.protocol("WM_DELETE_WINDOW", on_close)
-    root.bind("s", lambda e: do_save(reason="manual_key"))
-
-    def tick():
-        if not state["running"]: return
-        r = step_decision(); show(*r)
-        root.after(50, tick)
     tick(); root.mainloop()
 
+
+def test(max_steps=8000):
+    env = make_env()
+    agent = AllWeightsAgent()
+    stacker = SkipFrameStack(skip=4)
+    out = env.reset(); obs = out[0] if isinstance(out, tuple) else out
+    info = {}
+    state = stacker.reset(obs)
+    total = 0.0
+    for step in range(max_steps):
+        action, z_norm, val = agent.act(state, info)
+        state, reward, done, info, obs = stacker.step(env, action)
+        total += reward
+        if info.get('flag_get'):
+            print('FLAG world', info.get('world'), 'stage', info.get('stage'), 'x', info.get('x_pos'), 'steps', step)
+            out = env.reset(); obs = out[0] if isinstance(out, tuple) else out; info={}; state=stacker.reset(obs)
+        if done and not info.get('flag_get'):
+            print('DEAD world', info.get('world'), 'stage', info.get('stage'), 'x', info.get('x_pos'), 'steps', step)
+            out = env.reset(); obs = out[0] if isinstance(out, tuple) else out; info={}; state=stacker.reset(obs)
+        if step % 500 == 0:
+            print('step', step, 'world', info.get('world'), 'stage', info.get('stage'), 'x', info.get('x_pos'), 'active', agent.active_name, 'z', round(z_norm,2))
+    env.close()
+    print('done total_reward', total)
+
+
 if __name__ == "__main__":
-    if "--test" in sys.argv: test(60)
-    else: run_live()
+    if "--test" in sys.argv:
+        test()
+    else:
+        run_live()
