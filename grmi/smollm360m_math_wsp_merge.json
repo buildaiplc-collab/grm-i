@@ -1,0 +1,32 @@
+{
+  "20": {
+    "dead_count": 0,
+    "repurposed_neurons": [],
+    "threshold": 0.004496362060308456
+  },
+  "24": {
+    "dead_count": 0,
+    "repurposed_neurons": [],
+    "threshold": 0.008808423765003681
+  },
+  "28": {
+    "dead_count": 0,
+    "repurposed_neurons": [],
+    "threshold": 0.010249930433928967
+  },
+  "31": {
+    "dead_count": 9,
+    "repurposed_neurons": [
+      142,
+      272,
+      882,
+      928,
+      968,
+      1496,
+      1635,
+      2148,
+      2396
+    ],
+    "threshold": 0.04967397078871727
+  }
+}
