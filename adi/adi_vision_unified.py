@@ -1,4 +1,4 @@
-﻿import torch, cv2, numpy as np
+﻿import torch, cv2, numpy as np, os, tempfile
 from collections import Counter, defaultdict
 
 class ADIUnifiedVisionModel(torch.nn.Module):
@@ -401,6 +401,27 @@ class ADIUnifiedVisionModel(torch.nn.Module):
         if len(parts) == 1:
             return f"{total} {name}{'s' if total!=1 else ''} ({parts[0]})"
         return f"{total} {name}{'s' if total!=1 else ''} (" + ", ".join(parts) + ")"
+
+    @torch.no_grad()
+    def forward(self, image_input):
+        # single-entry monolithic forward: image path or tensor/array
+        if isinstance(image_input, str):
+            return self.predict(image_input)
+        if isinstance(image_input, torch.Tensor):
+            arr = image_input.detach().cpu().numpy()
+        else:
+            arr = np.array(image_input)
+        if arr.ndim==3 and arr.shape[0] in (1,3) and arr.shape[-1] not in (1,3):
+            arr = np.transpose(arr,(1,2,0))
+        arr = arr.astype(np.uint8)
+        import os, tempfile
+        tmp = os.path.join(tempfile.gettempdir(), 'adi_input.png')
+        cv2.imwrite(tmp, arr)
+        try:
+            return self.predict(tmp)
+        finally:
+            try: os.remove(tmp)
+            except Exception: pass
 
     @torch.no_grad()
     def predict(self, image_path):
