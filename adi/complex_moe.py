@@ -95,37 +95,92 @@ class ADIComplexMoE(nn.Module):
                 return name
         return None
 
-    def solve(self, expr):
-        expr=expr.strip()
-        name=self.route(expr)
-        if name is None: return {'expr':expr,'expert':None,'result':'unsupported'}
-        if name in ('add','sub','mul','div','pow','mod'):
-            # parse binary
-            if name=='pow':
-                a,b = expr.split('^',1)
-            elif name=='add':
-                i=expr[1:].find('+')+1; a,b = expr[:i], expr[i+1:]
-            elif name=='sub':
-                m=re.search(r'\d\s*-\s*\d', expr); i=m.start()+1 if m else expr.rfind('-'); a,b=expr[:i], expr[i+1:]
-            elif name=='mul':
-                a,b=expr.split('*',1)
-            elif name=='div':
-                a,b=expr.split('/',1)
+    def _normalize_expr(self, expr):
+        s=expr.strip().lower()
+        s=s.replace('minus',' - ').replace('plus',' + ').replace('plsu',' + ')
+        s=s.replace('divided by',' / ').replace('div',' / ').replace('times',' * ').replace(' x ',' * ').replace('x','*')
+        s=s.replace('^',' ^ ').replace('=',' = ')
+        s=re.sub(r'\s+','',s)
+        # fix leading operator like -23
+        return s
+
+    def _tokenize(self, s):
+        toks=[]; i=0
+        while i < len(s):
+            ch=s[i]
+            if ch.isdigit() or (ch=='.'):
+                j=i+1
+                while j<len(s) and (s[j].isdigit() or s[j]=='.'): j+=1
+                toks.append(float(s[i:j])); i=j
+            elif ch in '+-*/^()%=':
+                # unary minus
+                if ch=='-' and (len(toks)==0 or isinstance(toks[-1],str) and toks[-1] in '+-*/^(='):
+                    j=i+1
+                    while j<len(s) and (s[j].isdigit() or s[j]=='.'): j+=1
+                    if j>i+1:
+                        toks.append(float(s[i:j])); i=j; continue
+                toks.append(ch); i+=1
+            elif ch.isalpha():
+                j=i+1
+                while j<len(s) and (s[j].isalpha() or s[j].isdigit()): j+=1
+                toks.append(s[i:j]); i=j
             else:
-                a,b=expr.split('%',1)
-            res=self.experts[name].forward(float(a), float(b))
-            return {'expr':expr,'expert':name,'result':res}
-        if name=='sqrt':
-            a=float(expr[5:-1]); return {'expr':expr,'expert':name,'result':self.experts[name].forward(a)}
-        if name=='fact':
-            a=float(expr[:-1]); return {'expr':expr,'expert':name,'result':self.experts[name].forward(a)}
-        if name=='lin':
-            return {'expr':expr,'expert':name,'result':self.experts[name].forward(expr)}
-        if name=='quad':
-            return {'expr':expr,'expert':name,'result':self.experts[name].forward(expr)}
-        if name=='poly_deriv':
-            return {'expr':expr,'expert':name,'result':self.experts[name].forward(expr)}
-        return {'expr':expr,'expert':name,'result':'unsupported'}
+                i+=1
+        return toks
+
+    def _eval_tokens(self, toks):
+        # shunting-yard with expert dispatch
+        prec={'^':4,'*':3,'/':3,'%':3,'+':2,'-':2}
+        right_assoc={'^'}
+        opmap={'+':'add','-':'sub','*':'mul','/':'div','^':'pow','%':'mod'}
+        out=[]; ops=[]; trace=[]
+        def apply():
+            op=ops.pop(); b=out.pop(); a=out.pop()
+            name=opmap[op]
+            res=self.experts[name].forward(float(a),float(b))
+            trace.append({'expert':name,'expr':f'{a}{op}{b}','result':res})
+            out.append(res)
+        for t in toks:
+            if isinstance(t,float):
+                out.append(t)
+            elif t in opmap:
+                while ops and ops[-1] in opmap and ((prec[ops[-1]]>prec[t]) or (prec[ops[-1]]==prec[t] and t not in right_assoc)):
+                    apply()
+                ops.append(t)
+            elif t=='(':
+                ops.append(t)
+            elif t==')':
+                while ops and ops[-1] != '(':
+                    apply()
+                if ops and ops[-1]=='(': ops.pop()
+        while ops:
+            apply()
+        return out[-1] if out else float('nan'), trace
+
+    def solve(self, expr):
+        expr_raw=expr.strip()
+        # keep algebra/deriv routing before normalization mangles x
+        if ('x' in expr_raw.lower() and any(c.isalpha() for c in expr_raw.lower().replace('sqrt','').replace('x',''))) or ('=' in expr_raw and 'x' in expr_raw.lower()) or expr_raw.lower().startswith('d/dx') or 'deriv' in expr_raw.lower():
+            expr2=expr_raw.strip()
+            name=self.route(expr2)
+            if name in ('lin','quad','poly_deriv'):
+                return {'expr':expr_raw,'expert':name,'result':self.experts[name].forward(expr2),'trace':[{'expert':name,'expr':expr2,'result':self.experts[name].forward(expr2)}]}
+        expr=self._normalize_expr(expr_raw)
+        # sqrt / fact
+        m=re.match(r'^sqrt\((.+)\)$', expr)
+        if m:
+            inner,_t=self._eval_tokens(self._tokenize(m.group(1)))
+            res=self.experts['sqrt'].forward(float(inner))
+            return {'expr':expr_raw,'expert':'sqrt','result':res,'trace':[{'expert':'sqrt','expr':expr_raw,'result':res}]}
+        if expr.endswith('!'):
+            val=float(expr[:-1]); res=self.experts['fact'].forward(val)
+            return {'expr':expr_raw,'expert':'fact','result':res,'trace':[{'expert':'fact','expr':expr_raw,'result':res}]}
+        # arithmetic expression -> routed to specialist experts
+        toks=self._tokenize(expr)
+        if not toks:
+            return {'expr':expr_raw,'expert':None,'result':'unsupported','trace':[]}
+        res,trace=self._eval_tokens(toks)
+        return {'expr':expr_raw,'expert':'router', 'result':res, 'trace':trace}
 
 if __name__=='__main__':
     m=ADIComplexMoE()
