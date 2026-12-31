@@ -206,6 +206,93 @@ class ADIUnifiedVisionModel:
         out = cv2.cvtColor(cv2.merge([l,a,b]), cv2.COLOR_LAB2BGR)
         return out
 
+    def _ocr_variants(self, img):
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if len(img.shape)==3 else img
+        variants = [('original', img), ('gray', gray), ('invert', cv2.bitwise_not(gray))]
+        variants += [('rot180', cv2.rotate(img, cv2.ROTATE_180)), ('flip_h', cv2.flip(img,1)), ('flip_v', cv2.flip(img,0))]
+        # threshold
+        thr = cv2.threshold(gray, 0,255, cv2.THRESH_BINARY+cv2.THRESH_OTSU)[1]
+        variants += [('thresh', thr), ('thresh_inv', cv2.bitwise_not(thr))]
+        return variants
+
+    def _wsp_fix_text(self, t):
+        import re
+        rep = {
+            'NIGeRIA':'NIGERIA','RATGNAL':'NATIONAL','CLsy':'CLASS','PRIATE':'PRIVATE',
+            'Federat':'Federal','Republic Of':'Republic of','LNoK4n71484AZZ':'LNOK4N71484AZZ',
+            'NIGERlA':'NIGERIA'
+        }
+        for k,v in rep.items():
+            t=t.replace(k,v)
+        toks=t.split()
+        out=[]
+        for tok in toks:
+            digits=sum(ch.isdigit() for ch in tok)
+            letters=sum(ch.isalpha() for ch in tok)
+            if digits>0 and digits>=letters:
+                m={'O':'0','o':'0','I':'1','l':'1','S':'5','B':'8','Z':'2'}
+                tok=''.join(m.get(ch,ch) for ch in tok)
+            out.append(tok)
+        t=' '.join(out)
+        t=re.sub(r'\s+',' ',t).strip()
+        return t
+
+    def _score_ocr(self, items):
+        # active inference score: lower is better
+        if not items: return 10.0, []
+        confs=[]; texts=[]
+        for it in items:
+            txt=it['text']; conf=it['conf']
+            if not txt: continue
+            # penalize gibberish
+            alnum=sum(ch.isalnum() or ch.isspace() for ch in txt)
+            ratio=alnum/max(1,len(txt))
+            confs.append(conf*ratio)
+            texts.append(txt)
+        if not confs: return 10.0, []
+        avg=sum(confs)/len(confs)
+        # prefer more readable tokens
+        err = (1.0-avg) + max(0, 2-len(texts))*0.1
+        return err, texts
+
+    def _read_text_active(self, img):
+        # try variants and pick best (active inference)
+        best={'err':10.0,'texts':[],'name':'original'}
+        for name, variant in self._ocr_variants(img):
+            try:
+                raw = self.reader.readtext(variant, detail=1)
+            except Exception:
+                raw=[]
+            items=[]
+            for bbox, text, conf in raw:
+                if not isinstance(text,str): continue
+                t=self._wsp_fix_text(text.strip())
+                if not t: continue
+                xs=[pt[0] for pt in bbox] if isinstance(bbox,(list,tuple)) else [0]
+                ys=[pt[1] for pt in bbox] if isinstance(bbox,(list,tuple)) else [0]
+                items.append({'text':t,'conf':float(conf),'x':float(min(xs)),'y':float(min(ys)),'h':float(max(ys)-min(ys))})
+            # merge lines
+            items.sort(key=lambda r:(r['y'],r['x']))
+            lines=[]; cur=[]; cur_y=None; cur_h=None
+            for it in items:
+                if cur_y is None or abs(it['y']-cur_y) <= max(10, 0.6*((cur_h or it['h'])+it['h'])/2):
+                    cur.append(it); cur_y = it['y'] if cur_y is None else (cur_y+it['y'])/2; cur_h = it['h'] if cur_h is None else (cur_h+it['h'])/2
+                else:
+                    lines.append(cur); cur=[it]; cur_y=it['y']; cur_h=it['h']
+            if cur: lines.append(cur)
+            merged=[]
+            for line in lines:
+                line.sort(key=lambda r:r['x'])
+                merged.append(self._wsp_fix_text(' '.join([r['text'] for r in line]).strip()))
+            merged=[m for m in merged if len(m)>1 or m.isdigit()]
+            err,_=self._score_ocr([{'text':m,'conf':0.8} for m in merged])
+            # also factor raw confidences
+            raw_conf = (sum(float(c) for _,_,c in raw)/len(raw)) if raw else 0.0
+            total_err = err + (1.0-raw_conf)*0.5
+            if total_err < best['err']:
+                best={'err':total_err,'texts':merged,'name':name,'conf':raw_conf}
+        return best['texts'], best.get('name','original'), best.get('conf',0.0)
+
     def _active_vision_scan(self, img, gray):
         H,W = gray.shape[:2]
         # candidate patches (grid + detected text-ish regions later)
@@ -324,55 +411,9 @@ class ADIUnifiedVisionModel:
         counts = Counter([n for n,c,z,col in detected])
 
         try:
-            raw = self.reader.readtext(gray, detail=1)  # (bbox, text, conf)
-            items = []
-            for bbox, text, conf in raw:
-                if not isinstance(text,str): continue
-                t=text.strip()
-                if not t: continue
-                xs=[pt[0] for pt in bbox]; ys=[pt[1] for pt in bbox]
-                items.append({'text':t,'conf':float(conf),'x':float(min(xs)),'y':float(min(ys)),'h':float(max(ys)-min(ys))})
-            # merge into lines by y proximity
-            items.sort(key=lambda r:(r['y'], r['x']))
-            lines=[]; cur=[]; cur_y=None; cur_h=None
-            for it in items:
-                if cur_y is None or abs(it['y']-cur_y) <= max(10, 0.6*((cur_h or it['h'])+it['h'])/2):
-                    cur.append(it); cur_y = it['y'] if cur_y is None else (cur_y+it['y'])/2; cur_h = it['h'] if cur_h is None else (cur_h+it['h'])/2
-                else:
-                    lines.append(cur); cur=[it]; cur_y=it['y']; cur_h=it['h']
-            if cur: lines.append(cur)
-            merged=[]
-            for line in lines:
-                line.sort(key=lambda r:r['x'])
-                merged.append(' '.join([r['text'] for r in line]).strip())
-            # WSP OCR fix (character/token correction)
-            def wsp_fix_text(t):
-                # common OCR confusions
-                rep = {
-                    'NIGeRIA':'NIGERIA','RATGNAL':'NATIONAL','CLsy':'CLASS','PRIATE':'PRIVATE',
-                    'Federat':'Federal','Republic Of':'Republic of','LNoK4n71484AZZ':'LNOK4N71484AZZ'
-                }
-                for k,v in rep.items():
-                    t=t.replace(k,v)
-                # light char fixes for digit-heavy tokens
-                import re
-                toks=t.split()
-                out=[]
-                for tok in toks:
-                    # if mostly digits, fix O->0, I/l->1, S->5, B->8
-                    digits=sum(ch.isdigit() for ch in tok)
-                    letters=sum(ch.isalpha() for ch in tok)
-                    if digits>0 and digits>=letters:
-                        m={'O':'0','o':'0','I':'1','l':'1','S':'5','B':'8','Z':'2'}
-                        tok=''.join(m.get(ch,ch) for ch in tok)
-                    out.append(tok)
-                t=' '.join(out)
-                t=re.sub(r'\s+',' ',t).strip()
-                return t
-            texts=[wsp_fix_text(m) for m in merged if wsp_fix_text(m)]
-            texts=[t for t in texts if len(t)>1 or t.isdigit()]
+            texts, ocr_mode, ocr_conf = self._read_text_active(img)
         except Exception:
-            texts = []
+            texts, ocr_mode, ocr_conf = [], 'original', 0.0
 
         # active vision / active inference + HDC: inspect blurry regions and enhance
         blur_mean = 1.0 / (1.0 + self._patch_sharpness(gray)/50.0)
@@ -447,6 +488,7 @@ class ADIUnifiedVisionModel:
         return {
             "detections": dict(counts),
             "ocr": texts[:8],
+            "ocr_mode": locals().get('ocr_mode','original'),
             "activations": acts,
             "zones": {k:dict(v) for k,v in per_class_zone.items()},
             "colors": {k:dict(v) for k,v in per_class_zone_colors.items()},
