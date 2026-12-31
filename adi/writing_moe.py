@@ -63,22 +63,38 @@ class ADIWritingMoE(nn.Module):
         thesis=f"{topic.capitalize()} is significant because it influences decisions, outcomes, and future progress."
         return {'mode':'essay','topic':topic,'type':etype,'thesis':thesis,'points':points}
 
+    def _sent(self, pattern, **kw):
+        s=pattern.format(**kw)
+        s=s[0].upper()+s[1:] if s else s
+        s=re.sub(r'\s+',' ',s).strip()
+        if not s.endswith(('.', '!', '?')): s+='.'
+        return s
+
     def essay_expert(self, topic, plan):
         thesis=plan['thesis']; pts=plan['points']; etype=plan.get('type','expository')
+        T=topic.strip()
+        Tcap=T[:1].upper()+T[1:]
+        pron='it'  # pronoun pattern
         hooks={
-            'expository': f"{topic.capitalize()} affects many areas of life, often in ways people do not notice at first.",
-            'argumentative': f"The question of {topic} deserves serious attention because the answer changes what people should do next.",
-            'compare': f"Comparing {topic} helps reveal what truly matters when choosing between options.",
-            'process': f"Understanding {topic} requires a clear process, not guesswork."
+            'expository': [f"{Tcap} shapes everyday life more than most people realize.", f"At first glance, {T} may seem simple, but its influence runs deeper."],
+            'argumentative': [f"People often disagree about {T}, yet the issue matters too much to ignore.", f"The debate around {T} is not just theoretical; it affects real choices."],
+            'compare': [f"When we compare {T}, the real differences become clearer.", f"{Tcap} can be understood better by looking at both sides carefully."],
+            'process': [f"To understand {T}, it helps to follow a clear process.", f"{Tcap} becomes much easier when it is approached step by step."]
         }
-        intro = hooks.get(etype,hooks['expository']) + " " + thesis
-        templates=[
-            lambda p: f"{p}. This matters because it gives a clear lens for understanding {topic}. For example, when this factor is present, outcomes become more predictable and decisions become easier to justify.",
-            lambda p: f"{p}. On the other hand, ignoring this aspect creates confusion and weak results. Evidence from real situations shows that {topic} works best when this point is handled carefully.",
-            lambda p: f"{p}. As a result, the issue is not only theoretical but practical. The best approach is to apply this insight consistently so that {topic} leads to meaningful improvement."
-        ]
-        body=[templates[i % len(templates)](p) for i,p in enumerate(pts)]
-        conclusion = f"In conclusion, {thesis} By weighing the evidence and applying the key lessons, people can handle {topic} with better judgment and stronger results."
+        trans=['Moreover,','However,','As a result,','In practice,','For this reason,']
+        intro = " ".join([hooks.get(etype,hooks['expository'])[0], hooks.get(etype,hooks['expository'])[1], self._sent("{thesis}", thesis=thesis)])
+        body=[]
+        for i,p in enumerate(pts):
+            a = self._sent("{p}", p=p)
+            b = self._sent("{tr} {t} influences how people think, act, and make decisions", tr=trans[i%len(trans)], t=T)
+            c = self._sent("For example, when someone pays attention to {t}, {pron} can lead to clearer outcomes and fewer avoidable mistakes", t=T, pron=pron)
+            d = self._sent("This shows that {t} is not just an abstract idea but something with real consequences", t=T)
+            body.append(" ".join([a,b,c,d]))
+        conclusion = " ".join([
+            self._sent("In conclusion, {t} remains important because it affects both understanding and action", t=T),
+            self._sent("{thesis}", thesis=thesis),
+            self._sent("When people approach {t} with care and good judgment, they are more likely to get better results", t=T)
+        ])
         return intro + "\n\n" + "\n\n".join(body) + "\n\n" + conclusion
 
     def story_expert(self, topic, plan):
