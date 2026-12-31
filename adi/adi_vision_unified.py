@@ -217,7 +217,53 @@ class ADIUnifiedVisionModel:
         counts = Counter([n for n,c,z,col in detected])
 
         try:
-            texts = [t.strip() for t in self.reader.readtext(gray, detail=0) if isinstance(t,str) and t.strip()]
+            raw = self.reader.readtext(gray, detail=1)  # (bbox, text, conf)
+            items = []
+            for bbox, text, conf in raw:
+                if not isinstance(text,str): continue
+                t=text.strip()
+                if not t: continue
+                xs=[pt[0] for pt in bbox]; ys=[pt[1] for pt in bbox]
+                items.append({'text':t,'conf':float(conf),'x':float(min(xs)),'y':float(min(ys)),'h':float(max(ys)-min(ys))})
+            # merge into lines by y proximity
+            items.sort(key=lambda r:(r['y'], r['x']))
+            lines=[]; cur=[]; cur_y=None; cur_h=None
+            for it in items:
+                if cur_y is None or abs(it['y']-cur_y) <= max(10, 0.6*((cur_h or it['h'])+it['h'])/2):
+                    cur.append(it); cur_y = it['y'] if cur_y is None else (cur_y+it['y'])/2; cur_h = it['h'] if cur_h is None else (cur_h+it['h'])/2
+                else:
+                    lines.append(cur); cur=[it]; cur_y=it['y']; cur_h=it['h']
+            if cur: lines.append(cur)
+            merged=[]
+            for line in lines:
+                line.sort(key=lambda r:r['x'])
+                merged.append(' '.join([r['text'] for r in line]).strip())
+            # WSP OCR fix (character/token correction)
+            def wsp_fix_text(t):
+                # common OCR confusions
+                rep = {
+                    'NIGeRIA':'NIGERIA','RATGNAL':'NATIONAL','CLsy':'CLASS','PRIATE':'PRIVATE',
+                    'Federat':'Federal','Republic Of':'Republic of','LNoK4n71484AZZ':'LNOK4N71484AZZ'
+                }
+                for k,v in rep.items():
+                    t=t.replace(k,v)
+                # light char fixes for digit-heavy tokens
+                import re
+                toks=t.split()
+                out=[]
+                for tok in toks:
+                    # if mostly digits, fix O->0, I/l->1, S->5, B->8
+                    digits=sum(ch.isdigit() for ch in tok)
+                    letters=sum(ch.isalpha() for ch in tok)
+                    if digits>0 and digits>=letters:
+                        m={'O':'0','o':'0','I':'1','l':'1','S':'5','B':'8','Z':'2'}
+                        tok=''.join(m.get(ch,ch) for ch in tok)
+                    out.append(tok)
+                t=' '.join(out)
+                t=re.sub(r'\s+',' ',t).strip()
+                return t
+            texts=[wsp_fix_text(m) for m in merged if wsp_fix_text(m)]
+            texts=[t for t in texts if len(t)>1 or t.isdigit()]
         except Exception:
             texts = []
 

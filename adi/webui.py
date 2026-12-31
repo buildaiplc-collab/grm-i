@@ -63,13 +63,24 @@ file.onchange = () => {
 };
 go.onclick = async () => {
   if(!dataUrl){ out.textContent = 'Pick an image first.'; return; }
-  go.disabled = true; status.textContent = 'Analyzing...'; out.textContent='...'; tags.innerHTML='';
+  go.disabled = true; status.textContent = 'Analyzing (token stream)...'; out.textContent=''; tags.innerHTML='';
   try{
-    const res = await fetch('/api/predict', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({image: dataUrl})});
-    const j = await res.json();
-    if(j.error){ out.textContent = 'Error: ' + j.error; }
-    else {
-      out.textContent = j.text + "\n\n" + JSON.stringify({detections:j.detections, zones:j.zones, colors:j.colors, ocr:j.ocr, activations:j.activations}, null, 2);
+    const res = await fetch('/api/predict_stream', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({image: dataUrl})});
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let full = '';
+    while(true){
+      const {value, done} = await reader.read();
+      if(done) break;
+      const chunk = dec.decode(value, {stream:true});
+      full += chunk;
+      const parts = full.split('\n\n===JSON===\n');
+      out.textContent = parts[0];
+    }
+    const parts = full.split('\n\n===JSON===\n');
+    if(parts.length > 1){
+      const j = JSON.parse(parts[1]);
+      out.textContent = parts[0] + "\n\n" + JSON.stringify({detections:j.detections, zones:j.zones, colors:j.colors, ocr:j.ocr, activations:j.activations}, null, 2);
       (j.detections ? Object.entries(j.detections) : []).forEach(([k,v])=>{
         const s=document.createElement('span'); s.className='tag'; s.textContent=`${k}: ${v}`; tags.appendChild(s);
       });
@@ -99,7 +110,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, 'not found', 'text/plain')
 
     def do_POST(self):
-        if self.path != '/api/predict':
+        if self.path not in ('/api/predict', '/api/predict_stream'):
             return self._send(404, 'not found', 'text/plain')
         try:
             n = int(self.headers.get('Content-Length', '0'))
@@ -120,7 +131,29 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 try: os.remove(tmp)
                 except Exception: pass
-            return self._send(200, json.dumps(out), 'application/json')
+
+            if self.path == '/api/predict_stream':
+                # stream tokens
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/plain; charset=utf-8')
+                self.send_header('Cache-Control', 'no-cache')
+                self.end_headers()
+                text = out.get('text','')
+                # token stream (word-ish)
+                import re, time
+                toks = re.findall(r'\S+\s*', text)
+                for t in toks:
+                    self.wfile.write(t.encode('utf-8'))
+                    self.wfile.flush()
+                    time.sleep(0.02)
+                self.wfile.write(("
+
+===JSON===
+" + json.dumps(out, ensure_ascii=False)).encode('utf-8'))
+                self.wfile.flush()
+                return
+
+            return self._send(200, json.dumps(out, ensure_ascii=False), 'application/json')
         except Exception as e:
             traceback.print_exc()
             return self._send(500, json.dumps({'error': str(e)}), 'application/json')
