@@ -24,6 +24,7 @@ class ADIEmailMoE(nn.Module):
             'compose': WSPExpert('compose', self.compose_expert),
             'style': WSPExpert('style', self.style_expert),
             'neural_compose': WSPExpert('neural_compose', self.neural_compose_expert),
+            'slot_fix': WSPExpert('slot_fix', self.slot_fix_expert),
         })
 
     def route(self, prompt):
@@ -89,16 +90,42 @@ class ADIEmailMoE(nn.Module):
         if self.neural is None: return None
         return self.neural.generate(prompt)
 
+    def slot_fix_expert(self, text, plan):
+        # fix names/topics the neural expert may mix up
+        to = plan['to']
+        topic = plan['topic']
+        subject = plan['subject']
+        # replace greeting name
+        text=re.sub(r'\bhi\s+[a-zA-Z]+\s*,', f'Hi {to},', text, count=1, flags=re.I)
+        # enforce subject (only up to greeting/body start)
+        m=re.search(r'\bsubject\s*:', text, flags=re.I)
+        if m:
+            # replace subject up to "hi ..."
+            text=re.sub(r'(?i)subject\s*:\s*(.*?)(?=\s+hi\s+)', f"Subject: {subject}\n\n", text, count=1)
+        else:
+            text=f"Subject: {subject}\n\n{text}"
+        # ensure correct name present
+        if f"Hi {to}," not in text:
+            text=re.sub(r'\bhi\b', f'Hi {to},', text, count=1, flags=re.I)
+        # ensure topic present in body
+        body = text.lower().split(f'hi {to.lower()},')[-1] if f'hi {to.lower()},' in text.lower() else text.lower()
+        if topic.lower() not in body:
+            text=text.replace(f'Hi {to},', f"Hi {to},\n\nI am writing regarding {topic}.", 1)
+        # format
+        text=text.replace(' best regards', '\n\nBest regards').replace(' Best regards', '\n\nBest regards')
+        return text.strip()
+
     def generate(self, prompt, prefer_neural=True):
         plan=self.experts['plan'].forward(prompt)
         used='compose'
         text=None
         if prefer_neural and self.neural is not None:
             text=self.experts['neural_compose'].forward(prompt)
-            used='neural_compose'
+            used='neural_compose+slot_fix'
         if not text:
             text=self.experts['compose'].forward(plan)
             used='compose'
+        text=self.experts['slot_fix'].forward(text, plan)
         text=self.experts['style'].forward(text)
         return {'kind':plan['kind'],'plan':plan,'expert':used,'text':text}
 
