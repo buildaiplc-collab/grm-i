@@ -32,6 +32,8 @@ class ADIUnifiedVisionModel(torch.nn.Module):
         self.yolo = YOLO(ckpt['yolo']['model_name'])
         self.yolo.model.load_state_dict(ckpt['yolo']['state_dict'], strict=False)
         self.yolo_names = ckpt['yolo']['names']
+        # register detector inside this single module (monolithic state_dict)
+        self.detector = self.yolo.model
         # EasyOCR
         self.reader = easyocr.Reader(ckpt['easyocr']['lang_list'], gpu=False, verbose=False)
         st = ckpt['easyocr'].get('state', {})
@@ -41,6 +43,10 @@ class ADIUnifiedVisionModel(torch.nn.Module):
         if 'recognizer' in st and hasattr(self.reader, 'recognizer'):
             try: self.reader.recognizer.load_state_dict(st['recognizer'], strict=False)
             except Exception: pass
+        if hasattr(self.reader,'detector') and isinstance(self.reader.detector, torch.nn.Module):
+            self.ocr_detector = self.reader.detector
+        if hasattr(self.reader,'recognizer') and isinstance(self.reader.recognizer, torch.nn.Module):
+            self.ocr_recognizer = self.reader.recognizer
 
     def _zone(self, cx, cy):
         # 5 zones: tl,tr,bl,br,middle (middle has priority)
@@ -175,7 +181,14 @@ class ADIUnifiedVisionModel(torch.nn.Module):
         ckpt = dict(self.ckpt)
         ckpt['wsp_fusion'] = {**ckpt.get('wsp_fusion',{}), 'W': self.W.detach().cpu(), 'b': self.b.detach().cpu(), 'labels': self.labels, 'feature_names': self.feature_names}
         # single unified network state
-        ckpt['network_state'] = {k:v.detach().cpu() for k,v in self.state_dict().items()}
+        ns={}
+        for k,v in self.state_dict().items():
+            try:
+                if torch.is_tensor(v):
+                    ns[k]=v.detach().cpu()
+            except Exception:
+                pass
+        ckpt['network_state'] = ns
         ckpt['format'] = 'adi_unified_vision_v3_single_network_wsp'
         torch.save(ckpt, path)
         return path
