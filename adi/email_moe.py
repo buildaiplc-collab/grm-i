@@ -1,0 +1,85 @@
+import re, sys, json
+import torch, torch.nn as nn
+
+class WSPExpert(nn.Module):
+    def __init__(self,name,fn): super().__init__(); self.name=name; self.fn=fn; self.w=nn.Parameter(torch.tensor([1.0]))
+    def forward(self,*a,**k): return self.fn(*a,**k)
+
+class ADIEmailMoE(nn.Module):
+    """WSP-routed email MoE (compressed multi-task experts)."""
+    def __init__(self):
+        super().__init__()
+        self.experts = nn.ModuleDict({
+            'plan': WSPExpert('plan', self.plan_expert),
+            'compose': WSPExpert('compose', self.compose_expert),
+            'style': WSPExpert('style', self.style_expert),
+        })
+
+    def route(self, prompt):
+        p=prompt.lower()
+        if any(w in p for w in ['apolog','sorry']): return 'apology'
+        if any(w in p for w in ['follow up','follow-up','checking in']): return 'followup'
+        if any(w in p for w in ['thank','appreciate','grateful']): return 'thanks'
+        if any(w in p for w in ['apply','application','job','role','position']): return 'application'
+        if any(w in p for w in ['request','ask','could you','please']): return 'request'
+        return 'general'
+
+    def _extract(self, prompt):
+        to = re.search(r'to ([A-Za-z ]+?)(?: about| for| regarding|$)', prompt)
+        to = to.group(1).strip().title() if to else 'there'
+        subj = re.search(r'about (.+)$', prompt, flags=re.I)
+        subject = subj.group(1).strip().rstrip('.') if subj else prompt.strip()
+        return to, subject
+
+    def plan_expert(self, prompt):
+        kind=self.route(prompt); to,subject=self._extract(prompt)
+        plans={
+            'request': {'subject':f'Request regarding {subject}','goal':'make a clear request','cta':'Could you please let me know?'},
+            'followup': {'subject':f'Following up on {subject}','goal':'follow up politely','cta':'I would appreciate any update when you have a moment.'},
+            'apology': {'subject':f'Apology for {subject}','goal':'apologize clearly','cta':'Please let me know how I can make this right.'},
+            'thanks': {'subject':f'Thank you for {subject}','goal':'express thanks','cta':'Thanks again for your help.'},
+            'application': {'subject':f'Application for {subject}','goal':'apply professionally','cta':'I would welcome the opportunity to discuss this further.'},
+            'general': {'subject':subject.capitalize(),'goal':'communicate clearly','cta':'Please let me know your thoughts.'},
+        }
+        plan=plans[kind]; plan['kind']=kind; plan['to']=to; plan['topic']=subject
+        return plan
+
+    def compose_expert(self, plan):
+        to=plan['to']; topic=plan['topic']; kind=plan['kind']; cta=plan['cta']
+        greeting=f"Hi {to},"
+        openings={
+            'request': f"I hope you are doing well. I am reaching out regarding {topic}.",
+            'followup': f"I hope you are doing well. I wanted to follow up regarding {topic}.",
+            'apology': f"I am writing to apologize regarding {topic}.",
+            'thanks': f"I hope you are doing well. I wanted to thank you for {topic}.",
+            'application': f"I hope you are doing well. I am writing to express my interest in {topic}.",
+            'general': f"I hope you are doing well. I am writing regarding {topic}."
+        }
+        bodies={
+            'request': f"I would appreciate your help with this. If possible, please share the next steps or any information I should know.",
+            'followup': f"I understand you may be busy, but I wanted to check whether there has been any progress.",
+            'apology': f"I understand the inconvenience this may have caused, and I take responsibility for it.",
+            'thanks': f"Your support made a real difference, and I truly appreciate your time and effort.",
+            'application': f"I believe my skills and experience make me a strong fit, and I would be excited to contribute.",
+            'general': f"I wanted to share this clearly and make sure we are aligned."
+        }
+        closing="Best regards,\n[Your Name]"
+        return f"Subject: {plan['subject']}\n\n{greeting}\n\n{openings[kind]}\n\n{bodies[kind]} {cta}\n\n{closing}"
+
+    def style_expert(self, text):
+        text=re.sub(r'\n{3,}','\n\n',text).strip()
+        return text
+
+    def generate(self, prompt):
+        plan=self.experts['plan'].forward(prompt)
+        text=self.experts['compose'].forward(plan)
+        text=self.experts['style'].forward(text)
+        return {'kind':plan['kind'],'plan':plan,'text':text}
+
+def load_email_moe():
+    return ADIEmailMoE()
+
+if __name__=='__main__':
+    prompt=" ".join(sys.argv[1:]) if len(sys.argv)>1 else "write an email to Sarah about project update"
+    out=load_email_moe().generate(prompt)
+    print(out['text'])
