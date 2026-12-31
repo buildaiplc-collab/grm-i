@@ -1,67 +1,250 @@
 ﻿import torch, cv2
-from collections import Counter
-from ultralytics import YOLO
-import easyocr
+from collections import Counter, defaultdict
 
 class ADIUnifiedVisionModel:
-    """Single unified model wrapper loading one checkpoint file."""
+    """Single unified ADI vision model (one checkpoint): vision backbone + WSP activation net + live learning."""
+
     def __init__(self, ckpt_path):
+        from ultralytics import YOLO
+        import easyocr
         ckpt = torch.load(ckpt_path, map_location='cpu', weights_only=False)
-        self.ckpt=ckpt
-        # WSP fusion
-        self.W=ckpt['wsp_fusion']['W']
-        self.b=ckpt['wsp_fusion']['b']
-        self.labels=ckpt['wsp_fusion']['labels']
+        self.ckpt = ckpt
+        self.ckpt_path = ckpt_path
+        # WSP fusion / activation net (single weight matrix)
+        fusion = ckpt['wsp_fusion']
+        self.W = fusion['W'].float().clone()
+        self.b = fusion['b'].float().clone()
+        self.labels = fusion['labels']
+        self.feature_names = fusion.get('feature_names', [])
         # YOLO
         self.yolo = YOLO(ckpt['yolo']['model_name'])
-        # load merged yolo weights (same arch)
-        missing, unexpected = self.yolo.model.load_state_dict(ckpt['yolo']['state_dict'], strict=False)
+        self.yolo.model.load_state_dict(ckpt['yolo']['state_dict'], strict=False)
         self.yolo_names = ckpt['yolo']['names']
         # EasyOCR
         self.reader = easyocr.Reader(ckpt['easyocr']['lang_list'], gpu=False, verbose=False)
-        # load merged OCR weights where possible
-        if 'detector' in ckpt['easyocr']['state'] and hasattr(self.reader,'detector'):
-            try: self.reader.detector.load_state_dict(ckpt['easyocr']['state']['detector'], strict=False)
+        st = ckpt['easyocr'].get('state', {})
+        if 'detector' in st and hasattr(self.reader, 'detector'):
+            try: self.reader.detector.load_state_dict(st['detector'], strict=False)
             except Exception: pass
-        if 'recognizer' in ckpt['easyocr']['state'] and hasattr(self.reader,'recognizer'):
-            try: self.reader.recognizer.load_state_dict(ckpt['easyocr']['state']['recognizer'], strict=False)
+        if 'recognizer' in st and hasattr(self.reader, 'recognizer'):
+            try: self.reader.recognizer.load_state_dict(st['recognizer'], strict=False)
             except Exception: pass
+
+    def _zone(self, cx, cy):
+        # 5 zones: tl,tr,bl,br,middle (middle has priority)
+        if 0.33 <= cx <= 0.66 and 0.33 <= cy <= 0.66:
+            return 'mid'
+        top = cy < 0.5
+        left = cx < 0.5
+        if top and left: return 'tl'
+        if top and not left: return 'tr'
+        if (not top) and left: return 'bl'
+        return 'br'
+
+    def _zone_name(self, z):
+        return {
+            'tl': 'top-left', 'tr': 'top-right', 'bl': 'bottom-left', 'br': 'bottom-right', 'mid': 'middle'
+        }[z]
+
+    def _image_stats(self, img):
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        brightness = float(gray.mean()) / 255.0
+        dark_ratio = float((gray < 40).mean())
+        is_black = 1.0 if brightness < 0.08 and dark_ratio > 0.90 else 0.0
+        very_dark = brightness < 0.18 and dark_ratio > 0.70
+        return brightness, dark_ratio, is_black, very_dark, gray
+
+    def _describe_dark(self, img, gray, brightness, dark_ratio, is_black, very_dark):
+        h, w = gray.shape[:2]
+        # analyze visible structure in dark image
+        blur = cv2.GaussianBlur(gray, (5,5), 0)
+        edges = cv2.Canny(blur, 20, 80)
+        edge_ratio = float((edges > 0).mean())
+        # brightest region location
+        _, _, _, max_loc = cv2.minMaxLoc(blur)
+        bx = max_loc[0] / max(w,1)
+        by = max_loc[1] / max(h,1)
+        bright_zone = self._zone_name(self._zone(bx, by))
+        # contrast
+        contrast = float(gray.std()) / 255.0
+        # color tint in dark areas
+        mean_bgr = img.mean(axis=(0,1))
+        b,g,r = [float(x)/255.0 for x in mean_bgr]
+        tint = 'near-black'
+        if max(r,g,b) > 0.08:
+            if r>g+0.02 and r>b+0.02: tint='dark reddish'
+            elif g>r+0.02 and g>b+0.02: tint='dark greenish'
+            elif b>r+0.02 and b>g+0.02: tint='dark bluish'
+            else: tint='dark gray'
+        parts = []
+        if is_black:
+            parts.append("This image is almost completely black.")
+        elif very_dark:
+            parts.append("This image is very dark with low visibility.")
+        else:
+            parts.append("This image has dark areas.")
+        parts.append(f"Brightness is {brightness:.2f} (0=black, 1=white) and about {dark_ratio*100:.0f}% of pixels are very dark.")
+        parts.append(f"The overall tone is {tint} with contrast {contrast:.2f}.")
+        if edge_ratio > 0.01:
+            parts.append(f"I can still detect faint edges/structure ({edge_ratio*100:.1f}% edge density), with the brightest visible area around the {bright_zone}.")
+        else:
+            parts.append(f"There is little visible structure or edges; the faintest light, if any, is around the {bright_zone}.")
+        if is_black:
+            parts.append("Because the frame is mostly black, object details are not reliably visible.")
+        return " ".join(parts)
+
+    def _build_features(self, counts, zone_counts, text_count, brightness, dark_ratio, is_black):
+        people = counts.get('person',0)
+        vehicles = sum(counts.get(k,0) for k in ['bus','car','truck','bicycle','motorcycle','train'])
+        others_total = sum(counts.values()) - people - vehicles
+        total = sum(counts.values())
+        pz = zone_counts['person']
+        oz = zone_counts['object']
+        x = torch.tensor([[
+            people, vehicles, others_total, text_count, total,
+            pz['tl'], pz['tr'], pz['bl'], pz['br'], pz['mid'],
+            oz['tl'], oz['tr'], oz['bl'], oz['br'], oz['mid'],
+            brightness, dark_ratio, is_black
+        ]], dtype=torch.float32)
+        return x
+
+    def _forward_activations(self, x):
+        # single WSP activation net
+        z = x @ self.W.T + self.b
+        a = torch.sigmoid(z)[0]
+        return {self.labels[i]: round(float(a[i]), 3) for i in range(len(self.labels))}, a
+
+    @torch.no_grad()
+    def learn(self, x, target_labels, lr=0.05):
+        """Live WSP/Hebbian-style update: nudge weights so target concept activations match observation."""
+        # target_labels: dict name->0/1
+        z = x @ self.W.T + self.b
+        a = torch.sigmoid(z)
+        t = torch.zeros_like(a)
+        for i, name in enumerate(self.labels):
+            if name in target_labels:
+                t[0,i] = float(target_labels[name])
+        err = (t - a)  # (1,C)
+        # W <- W + lr * err^T * x  (single unified layer update)
+        self.W = self.W + lr * (err.T * x)
+        self.b = self.b + lr * err.squeeze(0)
+        return {self.labels[i]: round(float(a[0,i]),3) for i in range(len(self.labels))}
+
+    def save(self, path=None):
+        path = path or self.ckpt_path
+        ckpt = dict(self.ckpt)
+        ckpt['wsp_fusion'] = {**ckpt.get('wsp_fusion',{}), 'W': self.W, 'b': self.b, 'labels': self.labels, 'feature_names': self.feature_names}
+        ckpt['format'] = 'adi_unified_vision_v2_spatial_wsp'
+        torch.save(ckpt, path)
+        return path
+
+    def _format_location_phrase(self, name, zc, total):
+        # zc dict for this class
+        parts = []
+        for z in ['mid','tl','tr','bl','br']:
+            n = zc.get(z,0)
+            if n>0:
+                loc = self._zone_name(z)
+                parts.append(f"{n} in the {loc}")
+        if not parts:
+            return f"{total} {name}{'s' if total!=1 else ''}"
+        if len(parts) == 1:
+            return f"{total} {name}{'s' if total!=1 else ''} ({parts[0]})"
+        return f"{total} {name}{'s' if total!=1 else ''} (" + ", ".join(parts) + ")"
 
     @torch.no_grad()
     def predict(self, image_path):
-        img=cv2.imread(image_path)
-        res=self.yolo(image_path, verbose=False)[0]
-        detected=[(self.yolo_names[int(b.cls[0])], float(b.conf[0])) for b in res.boxes]
-        counts=Counter([n for n,c in detected])
-        gray=cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        img = cv2.imread(image_path)
+        if img is None:
+            return {"error": f"could not read image: {image_path}"}
+        brightness, dark_ratio, is_black, very_dark, gray = self._image_stats(img)
+
+        res = self.yolo(image_path, verbose=False)[0]
+        h, w = img.shape[:2]
+        detected = []
+        zone_counts = {'person': defaultdict(int), 'object': defaultdict(int)}
+        per_class_zone = defaultdict(lambda: defaultdict(int))
+        for box in res.boxes:
+            cls = int(box.cls[0]); conf = float(box.conf[0])
+            name = self.yolo_names[cls]
+            xyxy = box.xyxy[0].tolist()
+            cx = ((xyxy[0] + xyxy[2]) / 2) / max(w,1)
+            cy = ((xyxy[1] + xyxy[3]) / 2) / max(h,1)
+            z = self._zone(cx, cy)
+            detected.append((name, conf, z))
+            per_class_zone[name][z] += 1
+            if name == 'person':
+                zone_counts['person'][z] += 1
+            else:
+                zone_counts['object'][z] += 1
+        counts = Counter([n for n,c,z in detected])
+
         try:
-            texts=[t.strip() for t in self.reader.readtext(gray, detail=0) if isinstance(t,str) and t.strip()]
+            texts = [t.strip() for t in self.reader.readtext(gray, detail=0) if isinstance(t,str) and t.strip()]
         except Exception:
-            texts=[]
-        people=counts.get('person',0)
-        vehicles=sum(counts.get(k,0) for k in ['bus','car','truck','bicycle','motorcycle','train'])
-        others_total=sum(counts.values())-people-vehicles
-        x=torch.tensor([[people,vehicles,others_total,len(texts),sum(counts.values())]],dtype=torch.float32)
-        acts=torch.sigmoid(x@self.W.T+self.b)[0]
-        acts={self.labels[i]:round(float(acts[i]),3) for i in range(len(self.labels))}
-        parts=[]
-        if acts['person_present']>0.5:
-            parts.append(f"I see {people} people." if acts['multi_person']>0.5 else "I see 1 person.")
-        else:
+            texts = []
+
+        x = self._build_features(counts, zone_counts, len(texts), brightness, dark_ratio, is_black)
+        acts, _ = self._forward_activations(x)
+
+        # WSP-guided self-check / live correction targets
+        target = {}
+        target['person_present'] = 1.0 if counts.get('person',0)>0 else 0.0
+        target['multi_person'] = 1.0 if counts.get('person',0)>1 else 0.0
+        vehicles_n = sum(counts.get(k,0) for k in ['bus','car','truck','bicycle','motorcycle','train'])
+        target['vehicle_present'] = 1.0 if vehicles_n>0 else 0.0
+        target['text_present'] = 1.0 if len(texts)>0 else 0.0
+        target['scene_nonempty'] = 1.0 if sum(counts.values())>0 else 0.0
+        target['scene_dark'] = 1.0 if very_dark else 0.0
+        target['scene_black'] = 1.0 if is_black else 0.0
+        # apply a small live WSP update when activation disagrees with observed evidence
+        self.learn(x, target, lr=0.01)
+
+        parts = []
+        if acts.get('scene_black',0)>0.5 or is_black or very_dark:
+            parts.append(self._describe_dark(img, gray, brightness, dark_ratio, is_black, very_dark))
+            if sum(counts.values()) == 0 and not texts:
+                # still return location-aware statement
+                return {"detections": dict(counts), "ocr": texts[:8], "activations": acts, "zones": {k:dict(v) for k,v in per_class_zone.items()}, "text": " ".join(parts)}
+
+        people = counts.get('person',0)
+        if people == 0:
             parts.append("I do not see any people.")
-        if acts['vehicle_present']>0.5:
-            veh=[f"{counts[k]} {k}{'s' if counts[k]>1 else ''}" for k in ['bus','car','truck','bicycle','motorcycle','train'] if counts.get(k,0)>0]
-            if veh: parts.append("I also see " + ", ".join(veh) + ".")
-        other_misc=[f"{c} {n}{'s' if c>1 else ''}" for n,c in counts.items() if n!='person' and n not in ['bus','car','truck','bicycle','motorcycle','train']]
-        if other_misc: parts.append("Other objects: " + ", ".join(other_misc) + ".")
-        if acts['text_present']>0.5 and texts:
+        else:
+            parts.append("I see " + self._format_location_phrase('person', per_class_zone['person'], people) + ".")
+        for name in ['bus','car','truck','bicycle','motorcycle','train']:
+            n = counts.get(name,0)
+            if n>0:
+                parts.append("I see " + self._format_location_phrase(name, per_class_zone[name], n) + ".")
+        other_misc = [(n,c) for n,c in counts.items() if n!='person' and n not in ['bus','car','truck','bicycle','motorcycle','train']]
+        for n,c in sorted(other_misc, key=lambda x:-x[1]):
+            parts.append("I also see " + self._format_location_phrase(n, per_class_zone[n], c) + ".")
+        if texts:
             parts.append("I can read text: " + ", ".join(texts[:5]) + ".")
         else:
             parts.append("I do not see readable text.")
-        return {"detections":dict(counts), "ocr":texts[:8], "activations":acts, "text":" ".join(parts)}
 
-if __name__=='__main__':
-    m=ADIUnifiedVisionModel(r"C:\Users\ola\downloads\ctm\adi\adi_vision_unified.pt")
-    out=m.predict(r"C:\Users\ola\downloads\ctm\adi\test_images\bus.jpg")
+        # spatial summary
+        where = []
+        if acts.get('person_middle',0)>0.5: where.append('middle')
+        if acts.get('person_left',0)>0.5: where.append('left')
+        if acts.get('person_right',0)>0.5: where.append('right')
+        if acts.get('person_top',0)>0.5: where.append('top')
+        if acts.get('person_bottom',0)>0.5: where.append('bottom')
+        if people>0 and where:
+            parts.append("Person location signal: " + ", ".join(where) + ".")
+
+        return {
+            "detections": dict(counts),
+            "ocr": texts[:8],
+            "activations": acts,
+            "zones": {k:dict(v) for k,v in per_class_zone.items()},
+            "text": " ".join(parts)
+        }
+
+if __name__ == '__main__':
+    m = ADIUnifiedVisionModel(r"C:\Users\ola\downloads\ctm\adi\adi_vision_unified.pt")
+    out = m.predict(r"C:\Users\ola\downloads\ctm\adi\test_images\bus.jpg")
     print(out["text"])
+    print(out["zones"])
     print(out["activations"])
