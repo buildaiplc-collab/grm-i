@@ -1,4 +1,4 @@
-﻿import torch, cv2
+﻿import torch, cv2, numpy as np
 from collections import Counter, defaultdict
 
 class ADIUnifiedVisionModel:
@@ -16,6 +16,11 @@ class ADIUnifiedVisionModel:
         self.b = fusion['b'].float().clone()
         self.labels = fusion['labels']
         self.feature_names = fusion.get('feature_names', [])
+        # HDC basis for active vision
+        torch.manual_seed(0)
+        self.hdc_dim = 1024
+        self.hv = {k: torch.sign(torch.randn(self.hdc_dim)) for k in ['patch','blur','sharp','left','right','top','bottom','middle','text','person','object','action_enhance','action_skip']}
+        self.last_active_vision = {}
         # YOLO
         self.yolo = YOLO(ckpt['yolo']['model_name'])
         self.yolo.model.load_state_dict(ckpt['yolo']['state_dict'], strict=False)
@@ -166,6 +171,108 @@ class ADIUnifiedVisionModel:
         torch.save(ckpt, path)
         return path
 
+    def _hv(self, name):
+        v=self.hv.get(name)
+        if v is None:
+            v=torch.sign(torch.randn(self.hdc_dim)); self.hv[name]=v
+        return v
+
+    def _bind(self,a,b):
+        return a*b
+
+    def _bundle(self, vecs):
+        if not vecs: return torch.zeros(self.hdc_dim)
+        v=torch.stack(vecs).sum(0)
+        return torch.sign(v) + (v==0).float()
+
+    def _hdc_sim(self,a,b):
+        return float((a*b).mean())
+
+    def _patch_sharpness(self, gray):
+        return float(cv2.Laplacian(gray, cv2.CV_64F).var())
+
+    def _enhance_patch(self, patch):
+        # super-resolve/upscale + denoise + unsharp mask (practical)
+        h,w = patch.shape[:2]
+        scale = 2 if max(h,w) < 500 else 1
+        up = cv2.resize(patch, (w*scale,h*scale), interpolation=cv2.INTER_CUBIC)
+        den = cv2.fastNlMeansDenoisingColored(up, None, 5,5,7,21) if len(up.shape)==3 else cv2.fastNlMeansDenoising(up,None,7,7,21)
+        blur = cv2.GaussianBlur(den,(0,0),1.2)
+        sharp = cv2.addWeighted(den, 1.6, blur, -0.6, 0)
+        lab = cv2.cvtColor(sharp, cv2.COLOR_BGR2LAB)
+        l,a,b = cv2.split(lab)
+        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8,8))
+        l = clahe.apply(l)
+        out = cv2.cvtColor(cv2.merge([l,a,b]), cv2.COLOR_LAB2BGR)
+        return out
+
+    def _active_vision_scan(self, img, gray):
+        H,W = gray.shape[:2]
+        # candidate patches (grid + detected text-ish regions later)
+        patches=[]
+        rows, cols = 3,3
+        for ry in range(rows):
+            for rx in range(cols):
+                x1=int(rx*W/cols); x2=int((rx+1)*W/cols)
+                y1=int(ry*H/rows); y2=int((ry+1)*H/rows)
+                crop = gray[y1:y2,x1:x2]
+                if crop.size==0: continue
+                sharp=self._patch_sharpness(crop)
+                blur_score = 1.0 / (1.0 + sharp/50.0)
+                cx=(x1+x2)/2/W; cy=(y1+y2)/2/H
+                zone=self._zone(cx,cy)
+                patches.append({'x1':x1,'y1':y1,'x2':x2,'y2':y2,'zone':zone,'sharpness':sharp,'blur_score':blur_score})
+        # HDC select uncertain/blurry patches
+        for p in patches:
+            v=self._bundle([
+                self._hv('patch'),
+                self._bind(self._hv('blur'), self._hv(p['zone'])),
+                self._bind(self._hv(p['zone']), self._hv('text' if p['blur_score']>0.55 else 'object')),
+            ])
+            # preference: blurry => enhance
+            goal=self._bundle([self._hv('sharp'), self._hv('text')])
+            p['hdc_salience']=self._hdc_sim(v,goal) + p['blur_score']
+        patches.sort(key=lambda r:r['hdc_salience'], reverse=True)
+        selected=patches[:3]
+
+        actions=[]
+        enhanced_texts=[]
+        for p in selected:
+            crop_color = img[p['y1']:p['y2'],p['x1']:p['x2']]
+            crop_gray  = gray[p['y1']:p['y2'],p['x1']:p['x2']]
+            before_sharp=p['sharpness']
+            # active inference: try actions, predict uncertainty reduction
+            candidates=[]
+            for name, fn in [('enhance', self._enhance_patch), ('skip', lambda x:x)]:
+                outp = fn(crop_color)
+                outg = cv2.cvtColor(outp, cv2.COLOR_BGR2GRAY) if len(outp.shape)==3 else outp
+                after_sharp=self._patch_sharpness(outg)
+                # OCR confidence probe
+                try:
+                    ocr = self.reader.readtext(outg, detail=1)
+                    confs=[float(c) for _,_,c in ocr if str(_).strip()]
+                    ocr_conf = sum(confs)/len(confs) if confs else 0.0
+                    ocr_text=[str(t).strip() for _,t,c in ocr if str(t).strip() and float(c)>0.2]
+                except Exception:
+                    ocr_conf=0.0; ocr_text=[]
+                # prediction error: want high sharpness/conf
+                pred_err = max(0.0, 1.0 - min(1.0, after_sharp/200.0))*0.5 + (1.0-ocr_conf)*0.5
+                candidates.append({'action':name,'after_sharpness':after_sharp,'ocr_conf':ocr_conf,'pred_err':pred_err,'ocr_text':ocr_text,'out':outp})
+            best=min(candidates, key=lambda r:r['pred_err'])
+            chosen=best
+            # if enhance didn't help, keep skip
+            if best['action']=='enhance' and best['after_sharpness'] < before_sharp*1.05 and best['ocr_conf']==0.0:
+                chosen=[c for c in candidates if c['action']=='skip'][0]
+            actions.append({
+                'zone':p['zone'],'blur_score':round(p['blur_score'],3),'before_sharpness':round(before_sharp,2),
+                'action':chosen['action'],'after_sharpness':round(chosen['after_sharpness'],2),
+                'ocr_conf':round(chosen['ocr_conf'],3),'pred_err':round(chosen['pred_err'],3)
+            })
+            for t in chosen['ocr_text']:
+                enhanced_texts.append(t)
+        self.last_active_vision={'selected':actions, 'enhanced_texts':enhanced_texts}
+        return actions, enhanced_texts
+
     def _format_location_phrase(self, name, zc, total, colors=None):
         # zc dict for this class; colors dict zone->list[color]
         colors = colors or {}
@@ -267,6 +374,17 @@ class ADIUnifiedVisionModel:
         except Exception:
             texts = []
 
+        # active vision / active inference + HDC: inspect blurry regions and enhance
+        blur_mean = 1.0 / (1.0 + self._patch_sharpness(gray)/50.0)
+        active_actions, enhanced_texts = ([],[])
+        if blur_mean > 0.25 or len(texts) < 2 or very_dark:
+            active_actions, enhanced_texts = self._active_vision_scan(img, gray)
+            # merge enhanced OCR with WSP cleanup
+            for t in enhanced_texts:
+                tt=t.strip()
+                if tt and tt not in texts:
+                    texts.append(tt)
+
         x = self._build_features(counts, zone_counts, len(texts), brightness, dark_ratio, is_black)
         acts, _ = self._forward_activations(x)
 
@@ -308,9 +426,13 @@ class ADIUnifiedVisionModel:
         for n,c in sorted(other_misc, key=lambda x:-x[1]):
             parts.append("I also see " + self._format_location_phrase(n, per_class_zone[n], c, per_class_zone_colors[n]) + ".")
         if texts:
-            parts.append("I can read text: " + ", ".join(texts[:5]) + ".")
+            parts.append("I can read text: " + ", ".join(texts[:8]) + ".")
         else:
             parts.append("I do not see readable text.")
+        if active_actions:
+            used=[a for a in active_actions if a['action']=='enhance']
+            if used:
+                parts.append(f"Active vision (HDC + active inference) enhanced {len(used)} blurry region(s) to improve clarity/OCR.")
 
         # spatial summary
         where = []
@@ -328,6 +450,7 @@ class ADIUnifiedVisionModel:
             "activations": acts,
             "zones": {k:dict(v) for k,v in per_class_zone.items()},
             "colors": {k:dict(v) for k,v in per_class_zone_colors.items()},
+            "active_vision": active_actions,
             "text": " ".join(parts)
         }
 
