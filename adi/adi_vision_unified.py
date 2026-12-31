@@ -1,21 +1,28 @@
 ﻿import torch, cv2, numpy as np
 from collections import Counter, defaultdict
 
-class ADIUnifiedVisionModel:
+class ADIUnifiedVisionModel(torch.nn.Module):
     """Single unified ADI vision model (one checkpoint): vision backbone + WSP activation net + live learning."""
 
     def __init__(self, ckpt_path):
+        super().__init__()
         from ultralytics import YOLO
         import easyocr
         ckpt = torch.load(ckpt_path, map_location='cpu', weights_only=False)
         self.ckpt = ckpt
         self.ckpt_path = ckpt_path
-        # WSP fusion / activation net (single weight matrix)
+        # WSP fusion / activation net (single weight matrix) - unified network weights
         fusion = ckpt['wsp_fusion']
-        self.W = fusion['W'].float().clone()
-        self.b = fusion['b'].float().clone()
+        self.register_parameter('W', torch.nn.Parameter(fusion['W'].float().clone()))
+        self.register_parameter('b', torch.nn.Parameter(fusion['b'].float().clone()))
         self.labels = fusion['labels']
         self.feature_names = fusion.get('feature_names', [])
+        # load unified network state if present
+        if 'network_state' in ckpt:
+            try:
+                self.load_state_dict(ckpt['network_state'], strict=False)
+            except Exception:
+                pass
         # HDC basis for active vision
         torch.manual_seed(0)
         self.hdc_dim = 1024
@@ -166,8 +173,10 @@ class ADIUnifiedVisionModel:
     def save(self, path=None):
         path = path or self.ckpt_path
         ckpt = dict(self.ckpt)
-        ckpt['wsp_fusion'] = {**ckpt.get('wsp_fusion',{}), 'W': self.W, 'b': self.b, 'labels': self.labels, 'feature_names': self.feature_names}
-        ckpt['format'] = 'adi_unified_vision_v2_spatial_wsp'
+        ckpt['wsp_fusion'] = {**ckpt.get('wsp_fusion',{}), 'W': self.W.detach().cpu(), 'b': self.b.detach().cpu(), 'labels': self.labels, 'feature_names': self.feature_names}
+        # single unified network state
+        ckpt['network_state'] = {k:v.detach().cpu() for k,v in self.state_dict().items()}
+        ckpt['format'] = 'adi_unified_vision_v3_single_network_wsp'
         torch.save(ckpt, path)
         return path
 
