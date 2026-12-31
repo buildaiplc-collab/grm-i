@@ -146,10 +146,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(t.encode('utf-8'))
                     self.wfile.flush()
                     time.sleep(0.02)
-                self.wfile.write(("
-
-===JSON===
-" + json.dumps(out, ensure_ascii=False)).encode('utf-8'))
+                self.wfile.write(("\n\n===JSON===\n" + json.dumps(out, ensure_ascii=False)).encode('utf-8'))
                 self.wfile.flush()
                 return
 
