@@ -32,6 +32,16 @@ class ADIWritingMoE(nn.Module):
         t = t.strip().rstrip('.!?')
         return t or prompt.strip()
 
+    def _essay_type(self, topic):
+        t=topic.lower()
+        if any(w in t for w in ['vs','versus','compare','difference','similar']):
+            return 'compare'
+        if any(w in t for w in ['should','why','agree','disagree','argue','opinion']):
+            return 'argumentative'
+        if any(w in t for w in ['how','process','steps','guide']):
+            return 'process'
+        return 'expository'
+
     def plan_expert(self, topic, mode):
         if mode=='story':
             return {
@@ -40,19 +50,35 @@ class ADIWritingMoE(nn.Module):
                 'characters':['protagonist','supporting character'],
                 'setting':'a vivid place connected to '+topic
             }
-        return {
-            'mode':'essay','topic':topic,
-            'thesis': f"{topic} matters because it shapes outcomes, choices, and understanding.",
-            'points':[f'Background and meaning of {topic}', f'Key challenges and evidence around {topic}', f'Implications and practical direction for {topic}']
-        }
+        etype=self._essay_type(topic)
+        if etype=='compare':
+            a,b = (topic.split(' vs ')[0], topic.split(' vs ')[1]) if ' vs ' in topic.lower() else (topic, 'its alternative')
+            points=[f'Similarities between {a} and {b}', f'Differences between {a} and {b}', f'Which is more effective and why']
+        elif etype=='argumentative':
+            points=[f'Main argument supporting {topic}', f'Counterargument and rebuttal about {topic}', f'Why the position on {topic} is strongest']
+        elif etype=='process':
+            points=[f'Key steps involved in {topic}', f'Common mistakes and how to avoid them', f'How to evaluate success in {topic}']
+        else:
+            points=[f'Meaning and importance of {topic}', f'Causes/effects and evidence around {topic}', f'Practical implications of {topic}']
+        thesis=f"{topic.capitalize()} is significant because it influences decisions, outcomes, and future progress."
+        return {'mode':'essay','topic':topic,'type':etype,'thesis':thesis,'points':points}
 
     def essay_expert(self, topic, plan):
-        thesis=plan['thesis']; pts=plan['points']
-        intro = f"{topic.capitalize()} is an important subject. {thesis} By examining it clearly, we can better understand its value and impact."
-        body=[]
-        for i,p in enumerate(pts,1):
-            body.append(f"{p}. This point shows how {topic} affects real decisions and outcomes. A clear example is when people apply this idea in practice and see measurable change. Understanding this helps explain why {topic} cannot be ignored.")
-        conclusion = f"In conclusion, {topic} remains significant. {thesis} With thoughtful action and clear understanding, {topic} can lead to better results."
+        thesis=plan['thesis']; pts=plan['points']; etype=plan.get('type','expository')
+        hooks={
+            'expository': f"{topic.capitalize()} affects many areas of life, often in ways people do not notice at first.",
+            'argumentative': f"The question of {topic} deserves serious attention because the answer changes what people should do next.",
+            'compare': f"Comparing {topic} helps reveal what truly matters when choosing between options.",
+            'process': f"Understanding {topic} requires a clear process, not guesswork."
+        }
+        intro = hooks.get(etype,hooks['expository']) + " " + thesis
+        templates=[
+            lambda p: f"{p}. This matters because it gives a clear lens for understanding {topic}. For example, when this factor is present, outcomes become more predictable and decisions become easier to justify.",
+            lambda p: f"{p}. On the other hand, ignoring this aspect creates confusion and weak results. Evidence from real situations shows that {topic} works best when this point is handled carefully.",
+            lambda p: f"{p}. As a result, the issue is not only theoretical but practical. The best approach is to apply this insight consistently so that {topic} leads to meaningful improvement."
+        ]
+        body=[templates[i % len(templates)](p) for i,p in enumerate(pts)]
+        conclusion = f"In conclusion, {thesis} By weighing the evidence and applying the key lessons, people can handle {topic} with better judgment and stronger results."
         return intro + "\n\n" + "\n\n".join(body) + "\n\n" + conclusion
 
     def story_expert(self, topic, plan):
