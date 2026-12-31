@@ -46,6 +46,34 @@ class ADIUnifiedVisionModel:
             'tl': 'top-left', 'tr': 'top-right', 'bl': 'bottom-left', 'br': 'bottom-right', 'mid': 'middle'
         }[z]
 
+    def _color_name(self, bgr):
+        b,g,r = [int(x) for x in bgr]
+        mx, mn = max(r,g,b), min(r,g,b)
+        l = (mx+mn)/2/255.0
+        s = 0 if mx==mn else (mx-mn)/( (mx+mn) if l<=0.5 else (510-mx-mn) )/1.0
+        # hue
+        import colorsys
+        h,s2,v = colorsys.rgb_to_hsv(r/255,g/255,b/255)
+        h = h*360
+        if v < 0.12: return 'black'
+        if v > 0.9 and s2 < 0.12: return 'white'
+        if s2 < 0.15:
+            if v < 0.35: return 'dark gray'
+            if v < 0.7: return 'gray'
+            return 'light gray'
+        if h < 15 or h >= 345: base='red'
+        elif h < 40: base='orange'
+        elif h < 70: base='yellow'
+        elif h < 165: base='green'
+        elif h < 200: base='cyan'
+        elif h < 255: base='blue'
+        elif h < 290: base='purple'
+        elif h < 345: base='pink'
+        else: base='red'
+        if v < 0.35: return f'dark {base}'
+        if v > 0.85 and s2 < 0.4: return f'light {base}'
+        return base
+
     def _image_stats(self, img):
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         brightness = float(gray.mean()) / 255.0
@@ -138,14 +166,20 @@ class ADIUnifiedVisionModel:
         torch.save(ckpt, path)
         return path
 
-    def _format_location_phrase(self, name, zc, total):
-        # zc dict for this class
+    def _format_location_phrase(self, name, zc, total, colors=None):
+        # zc dict for this class; colors dict zone->list[color]
+        colors = colors or {}
         parts = []
         for z in ['mid','tl','tr','bl','br']:
             n = zc.get(z,0)
             if n>0:
                 loc = self._zone_name(z)
-                parts.append(f"{n} in the {loc}")
+                cols = colors.get(z,[])
+                if cols:
+                    coltxt = ", ".join(cols)
+                    parts.append(f"{n} in the {loc} ({coltxt})")
+                else:
+                    parts.append(f"{n} in the {loc}")
         if not parts:
             return f"{total} {name}{'s' if total!=1 else ''}"
         if len(parts) == 1:
@@ -168,16 +202,19 @@ class ADIUnifiedVisionModel:
             cls = int(box.cls[0]); conf = float(box.conf[0])
             name = self.yolo_names[cls]
             xyxy = box.xyxy[0].tolist()
+            x1,y1,x2,y2 = [int(max(0,min(v,lim-1))) for v,lim in zip(xyxy,[w,h,w,h])]
             cx = ((xyxy[0] + xyxy[2]) / 2) / max(w,1)
             cy = ((xyxy[1] + xyxy[3]) / 2) / max(h,1)
             z = self._zone(cx, cy)
-            detected.append((name, conf, z))
+            crop = img[y1:max(y1+1,y2), x1:max(x1+1,x2)]
+            color = self._color_name(crop.mean(axis=(0,1))) if crop.size else 'unknown'
+            detected.append((name, conf, z, color))
             per_class_zone[name][z] += 1
             if name == 'person':
                 zone_counts['person'][z] += 1
             else:
                 zone_counts['object'][z] += 1
-        counts = Counter([n for n,c,z in detected])
+        counts = Counter([n for n,c,z,col in detected])
 
         try:
             texts = [t.strip() for t in self.reader.readtext(gray, detail=0) if isinstance(t,str) and t.strip()]
@@ -200,25 +237,30 @@ class ADIUnifiedVisionModel:
         # apply a small live WSP update when activation disagrees with observed evidence
         self.learn(x, target, lr=0.01)
 
+        # color per class per zone
+        per_class_zone_colors = defaultdict(lambda: defaultdict(list))
+        for name,conf,z,col in detected:
+            per_class_zone_colors[name][z].append(col)
+
         parts = []
         if acts.get('scene_black',0)>0.5 or is_black or very_dark:
             parts.append(self._describe_dark(img, gray, brightness, dark_ratio, is_black, very_dark))
             if sum(counts.values()) == 0 and not texts:
                 # still return location-aware statement
-                return {"detections": dict(counts), "ocr": texts[:8], "activations": acts, "zones": {k:dict(v) for k,v in per_class_zone.items()}, "text": " ".join(parts)}
+                return {"detections": dict(counts), "ocr": texts[:8], "activations": acts, "zones": {k:dict(v) for k,v in per_class_zone.items()}, "colors": {k:dict(v) for k,v in per_class_zone_colors.items()}, "text": " ".join(parts)}
 
         people = counts.get('person',0)
         if people == 0:
             parts.append("I do not see any people.")
         else:
-            parts.append("I see " + self._format_location_phrase('person', per_class_zone['person'], people) + ".")
+            parts.append("I see " + self._format_location_phrase('person', per_class_zone['person'], people, per_class_zone_colors['person']) + ".")
         for name in ['bus','car','truck','bicycle','motorcycle','train']:
             n = counts.get(name,0)
             if n>0:
-                parts.append("I see " + self._format_location_phrase(name, per_class_zone[name], n) + ".")
+                parts.append("I see " + self._format_location_phrase(name, per_class_zone[name], n, per_class_zone_colors[name]) + ".")
         other_misc = [(n,c) for n,c in counts.items() if n!='person' and n not in ['bus','car','truck','bicycle','motorcycle','train']]
         for n,c in sorted(other_misc, key=lambda x:-x[1]):
-            parts.append("I also see " + self._format_location_phrase(n, per_class_zone[n], c) + ".")
+            parts.append("I also see " + self._format_location_phrase(n, per_class_zone[n], c, per_class_zone_colors[n]) + ".")
         if texts:
             parts.append("I can read text: " + ", ".join(texts[:5]) + ".")
         else:
@@ -239,6 +281,7 @@ class ADIUnifiedVisionModel:
             "ocr": texts[:8],
             "activations": acts,
             "zones": {k:dict(v) for k,v in per_class_zone.items()},
+            "colors": {k:dict(v) for k,v in per_class_zone_colors.items()},
             "text": " ".join(parts)
         }
 
