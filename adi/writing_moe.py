@@ -1,4 +1,8 @@
 import re, random, json, sys
+try:
+    from adi.fluent_moe import ADIFluentMoE
+except Exception:
+    ADIFluentMoE=None
 import torch, torch.nn as nn
 
 class WSPExpert(nn.Module):
@@ -119,6 +123,11 @@ class ADIWritingMoE(nn.Module):
         else:
             text=self.experts['essay'].forward(topic, plan)
         text=self.experts['style'].forward(text)
+        if ADIFluentMoE is not None:
+            try:
+                text = ADIFluentMoE().polish(text, topic)
+            except Exception:
+                pass
         return {'mode':mode,'topic':topic,'plan':plan,'text':text}
 
 def load_writing_moe():
