@@ -1,5 +1,9 @@
 import re, sys, json
 import torch, torch.nn as nn
+try:
+    from adi.email_neural_expert import NeuralEmailExpert
+except Exception:
+    NeuralEmailExpert = None
 
 class WSPExpert(nn.Module):
     def __init__(self,name,fn): super().__init__(); self.name=name; self.fn=fn; self.w=nn.Parameter(torch.tensor([1.0]))
@@ -9,10 +13,17 @@ class ADIEmailMoE(nn.Module):
     """WSP-routed email MoE (compressed multi-task experts)."""
     def __init__(self):
         super().__init__()
+        self.neural = None
+        if NeuralEmailExpert is not None:
+            try:
+                self.neural = NeuralEmailExpert()
+            except Exception:
+                self.neural = None
         self.experts = nn.ModuleDict({
             'plan': WSPExpert('plan', self.plan_expert),
             'compose': WSPExpert('compose', self.compose_expert),
             'style': WSPExpert('style', self.style_expert),
+            'neural_compose': WSPExpert('neural_compose', self.neural_compose_expert),
         })
 
     def route(self, prompt):
@@ -68,13 +79,28 @@ class ADIEmailMoE(nn.Module):
 
     def style_expert(self, text):
         text=re.sub(r'\n{3,}','\n\n',text).strip()
+        # basic formatting
+        if text and 'subject:' in text.lower():
+            # capitalize first letter of hi/name line
+            text=text.replace(' hi ',' Hi ',1)
         return text
 
-    def generate(self, prompt):
+    def neural_compose_expert(self, prompt):
+        if self.neural is None: return None
+        return self.neural.generate(prompt)
+
+    def generate(self, prompt, prefer_neural=True):
         plan=self.experts['plan'].forward(prompt)
-        text=self.experts['compose'].forward(plan)
+        used='compose'
+        text=None
+        if prefer_neural and self.neural is not None:
+            text=self.experts['neural_compose'].forward(prompt)
+            used='neural_compose'
+        if not text:
+            text=self.experts['compose'].forward(plan)
+            used='compose'
         text=self.experts['style'].forward(text)
-        return {'kind':plan['kind'],'plan':plan,'text':text}
+        return {'kind':plan['kind'],'plan':plan,'expert':used,'text':text}
 
 def load_email_moe():
     return ADIEmailMoE()
