@@ -11,54 +11,67 @@ class WSPExpert(nn.Module):
         return self.fn(*args, **kwargs)
 
 class ADIComplexMoE(nn.Module):
-    """WSP-routed math-path MoE (no sympy, no gradient training). Experts are WSP-programmed."""
+    """WSP-routed math-path MoE (no sympy, no gradient training). Experts are compressed multi-task WSP modules; router dispatches."""
     def __init__(self):
         super().__init__()
         self.memory = {} # learned solved patterns (WSP memory)
+        # compressed multi-task experts (WSP-programmed). One expert handles multiple related tasks.
         self.experts = nn.ModuleDict({
-            'add': WSPExpert('add', lambda a,b:a+b),
-            'sub': WSPExpert('sub', lambda a,b:a-b),
-            'mul': WSPExpert('mul', lambda a,b:a*b),
-            'div': WSPExpert('div', lambda a,b:a/b if b!=0 else float('nan')),
-            'pow': WSPExpert('pow', lambda a,b:a**b),
-            'mod': WSPExpert('mod', lambda a,b:a%b if b!=0 else float('nan')),
-            'sqrt': WSPExpert('sqrt', lambda a:math.sqrt(a) if a>=0 else float('nan')),
-            'fact': WSPExpert('fact', lambda a:math.factorial(int(a)) if a>=0 and int(a)==a and a<=20 else float('nan')),
-            'sin': WSPExpert('sin', lambda a:math.sin(math.radians(a))),
-            'cos': WSPExpert('cos', lambda a:math.cos(math.radians(a))),
-            'tan': WSPExpert('tan', lambda a:math.tan(math.radians(a))),
-            'log': WSPExpert('log', lambda a:math.log10(a) if a>0 else float('nan')),
-            'ln': WSPExpert('ln', lambda a:math.log(a) if a>0 else float('nan')),
-            'lin': WSPExpert('lin', self.solve_linear),
-            'quad': WSPExpert('quad', self.solve_quadratic),
-            'poly_deriv': WSPExpert('poly_deriv', self.poly_deriv),
-            'poly_int': WSPExpert('poly_int', self.poly_integral),
-            'limit': WSPExpert('limit', self.limit_numeric),
-            'mean': WSPExpert('mean', self.mean_expert),
-            'var': WSPExpert('var', self.var_expert),
-            'std': WSPExpert('std', self.std_expert),
-            'matmul': WSPExpert('matmul', self.matmul_expert),
-            'det2': WSPExpert('det2', self.det2_expert),
+            'arith': WSPExpert('arith', self.arith_expert),      # + - * / % ^
+            'transc': WSPExpert('transc', self.transc_expert),   # sqrt/fact/sin/cos/tan/log/ln
+            'algebra': WSPExpert('algebra', self.algebra_expert),# linear/quadratic
+            'calculus': WSPExpert('calculus', self.calculus_expert),# deriv/integral/limit
+            'linalg': WSPExpert('linalg', self.linalg_expert),   # det/matmul
+            'stats': WSPExpert('stats', self.stats_expert),      # mean/var/std
         })
+        # router (not planner): dispatch to compressed expert domain
         self.routes = [
-            ('quad', lambda s: bool(re.search(r'x\^2', s)) and '=' in s),
-            ('lin',  lambda s: ('x' in s and '=' in s)),
-            ('poly_deriv', lambda s: s.startswith('d/dx') or 'deriv' in s.lower()),
-            ('poly_int', lambda s: s.startswith('int ') or s.startswith('integral')),
-            ('limit', lambda s: s.startswith('lim ')),
-            ('mean', lambda s: s.startswith('mean(')),
-            ('var', lambda s: s.startswith('var(')),
-            ('std', lambda s: s.startswith('std(')),
-            ('matmul', lambda s: s.startswith('matmul(')),
-            ('det2', lambda s: s.startswith('det2(')),
-            ('sqrt', lambda s: s.startswith('sqrt(')),
-            ('fact', lambda s: s.endswith('!')),
-            ('sin', lambda s: s.startswith('sin(')),
-            ('cos', lambda s: s.startswith('cos(')),
-            ('tan', lambda s: s.startswith('tan(')),
-            ('log', lambda s: s.startswith('log(')),
-            ('ln', lambda s: s.startswith('ln(')),
+            ('algebra', lambda s: ('x' in s and '=' in s)),
+            ('calculus', lambda s: s.startswith('d/dx') or s.startswith('int ') or s.startswith('integral') or s.startswith('lim ')),
+            ('linalg', lambda s: s.startswith('matmul(') or s.startswith('det2(')),
+            ('stats', lambda s: s.startswith('mean(') or s.startswith('var(') or s.startswith('std(')),
+            ('transc', lambda s: s.startswith(('sqrt(','sin(','cos(','tan(','log(','ln(')) or s.endswith('!')),
         ]
+
+    # --- compressed multi-task WSP experts ---
+    def arith_expert(self, op, a, b=None):
+        if op=='+': return a+b
+        if op=='-': return a-b
+        if op=='*': return a*b
+        if op=='/': return a/b if b!=0 else float('nan')
+        if op=='^': return a**b
+        if op=='%': return a%b if b!=0 else float('nan')
+        return float('nan')
+
+    def transc_expert(self, name, a):
+        if name=='sqrt': return math.sqrt(a) if a>=0 else float('nan')
+        if name=='fact': return math.factorial(int(a)) if a>=0 and int(a)==a and a<=20 else float('nan')
+        if name=='sin': return math.sin(math.radians(a))
+        if name=='cos': return math.cos(math.radians(a))
+        if name=='tan': return math.tan(math.radians(a))
+        if name=='log': return math.log10(a) if a>0 else float('nan')
+        if name=='ln': return math.log(a) if a>0 else float('nan')
+        return float('nan')
+
+    def algebra_expert(self, expr):
+        return self.solve_quadratic(expr) if ('x^2' in expr) else self.solve_linear(expr)
+
+    def calculus_expert(self, expr):
+        low=expr.lower().strip()
+        if low.startswith('d/dx') or 'deriv' in low: return self.poly_deriv(expr)
+        if low.startswith('int ') or low.startswith('integral'): return self.poly_integral(expr)
+        if low.startswith('lim '): return self.limit_numeric(expr)
+        return float('nan')
+
+    def linalg_expert(self, expr):
+        return self.matmul_expert(expr) if expr.lower().replace(' ','').startswith('matmul(') else self.det2_expert(expr)
+
+    def stats_expert(self, expr):
+        low=expr.lower()
+        if low.startswith('mean('): return self.mean_expert(expr)
+        if low.startswith('var('): return self.var_expert(expr)
+        if low.startswith('std('): return self.std_expert(expr)
+        return float('nan')
 
     # --- WSP algebra/calculus experts ---
     def solve_linear(self, expr):
@@ -197,13 +210,12 @@ class ADIComplexMoE(nn.Module):
     def _eval_tokens(self, toks):
         prec={'^':4,'*':3,'/':3,'%':3,'+':2,'-':2}
         right_assoc={'^'}
-        opmap={'+':'add','-':'sub','*':'mul','/':'div','^':'pow','%':'mod'}
+        opmap={'+','-','*','/','^','%'}
         out=[]; ops=[]; trace=[]
         def apply():
             op=ops.pop(); b=out.pop(); a=out.pop()
-            name=opmap[op]
-            res=self.experts[name].forward(float(a),float(b))
-            trace.append({'expert':name,'expr':f'{a}{op}{b}','result':res})
+            res=self.experts['arith'].forward(op, float(a), float(b))
+            trace.append({'expert':'arith','task':op,'expr':f'{a}{op}{b}','result':res})
             out.append(res)
         for t in toks:
             if isinstance(t,float): out.append(t)
@@ -229,29 +241,40 @@ class ADIComplexMoE(nn.Module):
         if key in self.memory:
             return {'expr':expr_raw,'expert':'memory','result':self.memory[key],'trace':[{'expert':'memory','expr':expr_raw,'result':self.memory[key]}]}
 
-        # symbolic / named routes
         low=expr_raw.lower().replace(' ','')
         for name,pred in self.routes:
             if pred(low) or pred(expr_raw.lower()):
-                if name in ('lin','quad','poly_deriv','poly_int','limit','mean','var','std','matmul','det2'):
-                    res=self.experts[name].forward(expr_raw)
-                    return {'expr':expr_raw,'expert':name,'result':res,'trace':[{'expert':name,'expr':expr_raw,'result':res}]}
-                if name in ('sqrt','sin','cos','tan','log','ln'):
-                    inner=expr_raw[expr_raw.find('(')+1:expr_raw.rfind(')')]
-                    inner_res,_=self._eval_tokens(self._tokenize(self._normalize_expr(inner))) if inner else (float('nan'),[])
-                    res=self.experts[name].forward(float(inner_res))
-                    return {'expr':expr_raw,'expert':name,'result':res,'trace':[{'expert':name,'expr':expr_raw,'result':res}]}
-                if name=='fact':
-                    res=self.experts[name].forward(float(expr_raw[:-1]))
-                    return {'expr':expr_raw,'expert':name,'result':res,'trace':[{'expert':name,'expr':expr_raw,'result':res}]}
+                if name=='algebra':
+                    res=self.experts['algebra'].forward(expr_raw)
+                    return {'expr':expr_raw,'expert':'algebra','result':res,'trace':[{'expert':'algebra','task':'algebra','expr':expr_raw,'result':res}]}
+                if name=='calculus':
+                    res=self.experts['calculus'].forward(expr_raw)
+                    return {'expr':expr_raw,'expert':'calculus','result':res,'trace':[{'expert':'calculus','task':'calculus','expr':expr_raw,'result':res}]}
+                if name=='linalg':
+                    res=self.experts['linalg'].forward(expr_raw)
+                    return {'expr':expr_raw,'expert':'linalg','result':res,'trace':[{'expert':'linalg','task':'linalg','expr':expr_raw,'result':res}]}
+                if name=='stats':
+                    res=self.experts['stats'].forward(expr_raw)
+                    return {'expr':expr_raw,'expert':'stats','result':res,'trace':[{'expert':'stats','task':'stats','expr':expr_raw,'result':res}]}
+                if name=='transc':
+                    low2=expr_raw.lower()
+                    if low2.endswith('!'):
+                        res=self.experts['transc'].forward('fact', float(expr_raw[:-1]))
+                        task='fact'
+                    else:
+                        task=low2[:low2.find('(')]
+                        inner=expr_raw[expr_raw.find('(')+1:expr_raw.rfind(')')]
+                        inner_res,_=self._eval_tokens(self._tokenize(self._normalize_expr(inner))) if inner else (float('nan'),[])
+                        res=self.experts['transc'].forward(task, float(inner_res))
+                    return {'expr':expr_raw,'expert':'transc','result':res,'trace':[{'expert':'transc','task':task,'expr':expr_raw,'result':res}]}
 
-        # arithmetic expression -> routed to specialist experts
+        # arithmetic expression -> routed by router to compressed arith expert
         expr=self._normalize_expr(expr_raw)
         toks=self._tokenize(expr)
         if not toks:
             return {'expr':expr_raw,'expert':None,'result':'unsupported','trace':[]}
         res,trace=self._eval_tokens(toks)
-        return {'expr':expr_raw,'expert':'router','result':res,'trace':trace}
+        return {'expr':expr_raw,'expert':'arith(router)','result':res,'trace':trace}
 
 if __name__=='__main__':
     m=ADIComplexMoE()
