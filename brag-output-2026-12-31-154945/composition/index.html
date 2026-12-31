@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en" data-resolution="landscape">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      :root {
+        --bg: #0b0f14;
+        --bg2: #121922;
+        --ink: #f5f7fa;
+        --muted: #9bb0c6;
+        --accent: #7cf7c5;
+        --accent2: #6ab7ff;
+        --line: rgba(155, 176, 198, 0.22);
+        --card: rgba(18, 25, 34, 0.82);
+        --font: "system-ui", "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+      }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body {
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: var(--bg);
+        font-family: var(--font);
+        color: var(--ink);
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background:
+          radial-gradient(ellipse 900px 500px at 75% 30%, rgba(124,247,197,0.13), transparent 70%),
+          radial-gradient(ellipse 700px 500px at 20% 75%, rgba(106,183,255,0.10), transparent 70%),
+          linear-gradient(180deg, #0b0f14 0%, #0f151d 100%);
+      }
+      .grid {
+        position: absolute; inset: 0;
+        background-image:
+          linear-gradient(var(--line) 1px, transparent 1px),
+          linear-gradient(90deg, var(--line) 1px, transparent 1px);
+        background-size: 80px 80px;
+        opacity: 0.35;
+      }
+      .frame {
+        position: absolute; inset: 36px;
+        border: 1px solid rgba(155,176,198,0.18);
+        border-radius: 2px;
+      }
+      .label {
+        position: absolute; top: 56px; left: 72px;
+        font-size: 28px; font-weight: 700; letter-spacing: 0.22em;
+        color: var(--accent); text-transform: uppercase;
+      }
+      .label-right {
+        position: absolute; top: 56px; right: 72px;
+        font-size: 28px; font-weight: 600; letter-spacing: 0.14em;
+        color: var(--muted); text-transform: uppercase;
+      }
+      .scene {
+        position: absolute; inset: 0;
+        display: flex; align-items: center; justify-content: center;
+        padding: 100px 120px;
+      }
+      /* Hook */
+      #hook { flex-direction: column; align-items: flex-start; justify-content: center; padding-left: 140px; }
+      .eyebrow {
+        font-size: 28px; font-weight: 700; letter-spacing: 0.22em; color: var(--accent);
+        text-transform: uppercase; margin-bottom: 28px;
+      }
+      .hero {
+        font-size: 132px; line-height: 0.95; font-weight: 800; letter-spacing: -0.04em;
+        color: var(--ink); max-width: 1200px;
+      }
+      .hero span { color: var(--accent); }
+      .sub {
+        margin-top: 36px; font-size: 34px; line-height: 1.4; color: #d7e3ef; max-width: 900px;
+        font-weight: 400;
+      }
+      /* Reveal */
+      #reveal { gap: 70px; justify-content: space-between; padding: 120px 140px; }
+      .reveal-left { width: 520px; align-self: center; }
+      .section-tag {
+        font-size: 30px; font-weight: 700; letter-spacing: 0.20em; color: var(--accent);
+        text-transform: uppercase; margin-bottom: 24px;
+      }
+      .section-title {
+        font-size: 76px; line-height: 1.02; font-weight: 800; letter-spacing: -0.035em;
+        margin-bottom: 26px;
+      }
+      .section-body {
+        font-size: 28px; line-height: 1.55; color: #d5e1ed; max-width: 500px;
+      }
+      .evidence-card {
+        width: 980px; height: 640px; border-radius: 18px; overflow: hidden;
+        border: 1px solid rgba(124,247,197,0.28);
+        background: #0a0e13;
+        box-shadow: 0 30px 90px rgba(0,0,0,0.45);
+        position: relative; flex-shrink: 0;
+      }
+      .evidence-card img {
+        width: 100%; height: 100%; object-fit: cover; display: block;
+        filter: saturate(0.72) brightness(0.82) contrast(1.05);
+      }
+      .scan {
+        position: absolute; left: 0; right: 0; top: 0; height: 140px;
+        background: linear-gradient(180deg, rgba(124,247,197,0.0), rgba(124,247,197,0.16), rgba(124,247,197,0.0));
+        border-bottom: 1px solid rgba(124,247,197,0.35);
+      }
+      .evidence-cap {
+        position: absolute; left: 24px; bottom: 24px;
+        background: rgba(11,15,20,0.78); border: 1px solid rgba(155,176,198,0.25);
+        padding: 14px 20px; border-radius: 10px;
+        font-size: 28px; font-weight: 700; letter-spacing: 0.1em; color: #eef4fa;
+      }
+      .evidence-cap b { color: var(--accent); }
+      /* Detect */
+      #detect { gap: 60px; justify-content: space-between; padding: 140px 140px 110px 140px; }
+      .detect-left { width: 500px; align-self: center; padding-top: 10px; }
+      .chips { margin-top: 34px; display: flex; flex-direction: column; gap: 18px; }
+      .chip {
+        display: flex; align-items: center; gap: 18px;
+        background: rgba(18,25,34,0.86); border: 1px solid rgba(155,176,198,0.2);
+        border-radius: 14px; padding: 20px 24px; min-width: 420px;
+      }
+      .chip-dot {
+        width: 14px; height: 14px; border-radius: 50%; background: var(--accent);
+        box-shadow: 0 0 0 6px rgba(124,247,197,0.12); flex-shrink: 0;
+      }
+      .chip-dot.blue { background: var(--accent2); box-shadow: 0 0 0 6px rgba(106,183,255,0.12); }
+      .chip-text { font-size: 30px; font-weight: 700; color: #f2f7fb; letter-spacing: -0.01em; }
+      .chip-text small { font-size: 28px; font-weight: 600; color: #b7c8d8; margin-left: 10px; letter-spacing: 0; }
+      .detect-visual { position: relative; width: 980px; height: 640px; flex-shrink: 0; }
+      .detect-visual .evidence-card { width: 100%; height: 100%; }
+      .callout {
+        position: absolute; background: rgba(11,15,20,0.84); border: 1px solid rgba(124,247,197,0.45);
+        color: #f3f8fc; padding: 10px 16px; border-radius: 10px; font-size: 28px; font-weight: 700;
+        backdrop-filter: blur(4px);
+      }
+      .callout::before {
+        content: ""; position: absolute; left: -18px; top: 50%; width: 18px; height: 1px; background: rgba(124,247,197,0.6);
+      }
+      #c-people { top: 190px; right: 60px; }
+      #c-bus { top: 360px; left: 40px; }
+      #c-bus::before { left: auto; right: -18px; }
+      #c-sign { top: 110px; left: 120px; }
+      #c-sign::before { left: auto; right: -18px; }
+      /* Proof */
+      #proof { flex-direction: column; align-items: flex-start; padding: 120px 160px; }
+      .proof-card {
+        margin-top: 28px; width: 100%; max-width: 1500px;
+        background: rgba(10,14,19,0.88); border: 1px solid rgba(155,176,198,0.22);
+        border-radius: 20px; padding: 40px 44px;
+        box-shadow: 0 24px 70px rgba(0,0,0,0.35);
+      }
+      .proof-bar {
+        display: flex; align-items: center; gap: 10px; margin-bottom: 28px;
+        padding-bottom: 20px; border-bottom: 1px solid rgba(155,176,198,0.16);
+      }
+      .dot-r { width: 12px; height: 12px; border-radius: 50%; background: #ff6b6b; }
+      .dot-y { width: 12px; height: 12px; border-radius: 50%; background: #ffd166; }
+      .dot-g { width: 12px; height: 12px; border-radius: 50%; background: #7cf7c5; }
+      .proof-name { margin-left: 16px; font-size: 28px; color: #b7c8d8; letter-spacing: 0.06em; font-weight: 600; }
+      .cmd { font-family: ui-monospace, monospace; font-size: 28px; color: #9fd3ff; margin-bottom: 26px; }
+      .cmd span { color: #7cf7c5; }
+      .output {
+        font-family: "system-ui", "Segoe UI", system-ui, sans-serif;
+        font-size: 40px; line-height: 1.45; color: #f4f8fc; font-weight: 600;
+        max-width: 1360px;
+      }
+      .output .hl { color: var(--accent); }
+      .activations {
+        margin-top: 30px; display: flex; gap: 18px; flex-wrap: wrap;
+      }
+      .act {
+        padding: 12px 18px; border-radius: 10px; background: rgba(124,247,197,0.08);
+        border: 1px solid rgba(124,247,197,0.22); color: #dff8ee;
+        font-size: 28px; font-weight: 700; letter-spacing: 0.02em;
+      }
+      .act em { color: var(--accent); font-style: normal; margin-left: 8px; }
+      /* Outro */
+      #outro { flex-direction: column; align-items: flex-start; justify-content: center; padding-left: 160px; }
+      .outro-title {
+        font-size: 112px; line-height: 0.98; font-weight: 800; letter-spacing: -0.04em; margin-bottom: 28px;
+      }
+      .outro-title span { color: var(--accent); }
+      .outro-by {
+        font-size: 34px; color: #d8e5f1; margin-bottom: 18px; font-weight: 500;
+      }
+      .outro-by strong { color: #f5f7fa; font-weight: 700; }
+      .outro-proof {
+        margin-top: 28px; display: inline-flex; align-items: center; gap: 16px;
+        padding: 18px 28px; border-radius: 999px;
+        border: 1px solid rgba(124,247,197,0.35); background: rgba(124,247,197,0.08);
+        font-size: 30px; font-weight: 800; letter-spacing: 0.14em; color: var(--accent);
+        text-transform: uppercase;
+      }
+      .proof-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 8px rgba(124,247,197,0.12); }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="20" data-width="1920" data-height="1080">
+      <div class="grid"></div>
+      <div class="frame"></div>
+      <div class="label">Renderon Lab</div>
+      <div class="label-right">ADI / Vision Model</div>
+
+      <div id="scene-hook" class="clip scene" data-start="0" data-duration="2.5" data-track-index="0">
+        <div id="hook">
+          <div class="eyebrow" id="hook-eye">Vision model / proof of test</div>
+          <div class="hero" id="hook-title">ADI <span>sees.</span></div>
+          <div class="sub" id="hook-sub">A vision model that looks at an image and explains what it sees.</div>
+        </div>
+      </div>
+
+      <div id="scene-reveal" class="clip scene" data-start="2.5" data-duration="3.5" data-track-index="0">
+        <div id="reveal">
+          <div class="reveal-left">
+            <div class="section-tag" id="reveal-tag">Real test</div>
+            <div class="section-title" id="reveal-title">Real image.<br />Real run.</div>
+            <div class="section-body" id="reveal-body">One test photo. One unified ADI checkpoint. One clear answer.</div>
+          </div>
+          <div class="evidence-card" id="reveal-card">
+            <img src="public/bus.jpg" alt="Test scene with bus and people" />
+            <div class="scan" id="scan-line" data-layout-allow-overflow="true"></div>
+            <div class="evidence-cap"><b>INPUT</b> &nbsp; bus.jpg</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="scene-detect" class="clip scene" data-start="6" data-duration="4" data-track-index="0">
+        <div id="detect">
+          <div class="detect-left">
+            <div class="section-tag" id="detect-tag">What ADI found</div>
+            <div class="section-title" id="detect-title">Seen.<br />Understood.</div>
+            <div class="chips">
+              <div class="chip" id="chip1"><div class="chip-dot"></div><div class="chip-text">4 people <small>detected</small></div></div>
+              <div class="chip" id="chip2"><div class="chip-dot blue"></div><div class="chip-text">1 bus <small>detected</small></div></div>
+              <div class="chip" id="chip3"><div class="chip-dot"></div><div class="chip-text">1 stop sign <small>detected</small></div></div>
+              <div class="chip" id="chip4"><div class="chip-dot blue"></div><div class="chip-text">Scene text <small>read</small></div></div>
+            </div>
+          </div>
+          <div class="detect-visual" id="detect-visual">
+            <div class="evidence-card">
+              <img src="public/bus.jpg" alt="Test scene with detections" />
+              <div class="evidence-cap"><b>ADI</b> &nbsp; vision analysis</div>
+            </div>
+            <div class="callout" id="c-sign">stop sign</div>
+            <div class="callout" id="c-people">4 people</div>
+            <div class="callout" id="c-bus">bus</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="scene-proof" class="clip scene" data-start="10" data-duration="5.5" data-track-index="0">
+        <div id="proof">
+          <div class="section-tag" id="proof-tag">Proof of test</div>
+          <div class="section-title" id="proof-title" style="font-size:68px; margin-bottom:10px;">The model answered.</div>
+          <div class="proof-card" id="proof-card">
+            <div class="proof-bar">
+              <div class="dot-r"></div><div class="dot-y"></div><div class="dot-g"></div>
+              <div class="proof-name">adi_vision_unified.pt — test run</div>
+            </div>
+            <div class="cmd" id="proof-cmd"><span>$</span> python adi/loader.py test_images/bus.jpg</div>
+            <div class="output" id="proof-out">I see <span class="hl">4 people</span>. I also see <span class="hl">1 bus</span>. Other objects: <span class="hl">1 stop sign</span>. I can read text: <span class="hl">EMI, Madrid'</span>.</div>
+            <div class="activations" id="proof-acts">
+              <div class="act">person_present <em>0.971</em></div>
+              <div class="act">vehicle_present <em>0.622</em></div>
+              <div class="act">text_present <em>1.000</em></div>
+              <div class="act">scene_nonempty <em>0.996</em></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="scene-outro" class="clip scene" data-start="15.5" data-duration="4.5" data-track-index="0">
+        <div id="outro">
+          <div class="eyebrow" id="outro-eye">Renderon Lab</div>
+          <div class="outro-title" id="outro-title">ADI <span>Vision Model</span></div>
+          <div class="outro-by" id="outro-by">Built by <strong>Renderon Lab</strong>.</div>
+          <div class="outro-proof" id="outro-proof"><div class="proof-dot"></div>Proof of test</div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const tl = gsap.timeline({ paused: true });
+
+      // Hook (0 - 2.5)
+      tl.fromTo("#hook-eye", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, 0.1);
+      tl.fromTo("#hook-title", { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.7, ease: "power3.out" }, 0.2);
+      tl.fromTo("#hook-sub", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.5, ease: "power3.out" }, 0.35);
+      tl.to("#hook-eye", { opacity: 0, y: -20, duration: 0.25, ease: "power2.in" }, 2.28);
+      tl.to("#hook-title", { opacity: 0, y: -20, duration: 0.25, ease: "power2.in" }, 2.25);
+      tl.to("#hook-sub", { opacity: 0, y: -20, duration: 0.25, ease: "power2.in" }, 2.3);
+
+      // Reveal (2.5 - 6.0)
+      tl.fromTo("#reveal-tag", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 2.6);
+      tl.fromTo("#reveal-title", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.6, ease: "power3.out" }, 2.7);
+      tl.fromTo("#reveal-body", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.55, ease: "power3.out" }, 2.9);
+      tl.fromTo("#reveal-card", { opacity: 0, y: 40, scale: 0.97 }, { opacity: 1, y: 0, scale: 1, duration: 0.8, ease: "power3.out" }, 2.7);
+      tl.fromTo("#scan-line", { y: 0, opacity: 0 }, { y: 520, opacity: 1, duration: 2.2, ease: "power1.inOut" }, 3.1);
+      tl.to("#scan-line", { opacity: 0, duration: 0.3 }, 5.4);
+      tl.to("#reveal-tag", { opacity: 0, duration: 0.3 }, 5.6);
+      tl.to("#reveal-title", { opacity: 0, duration: 0.3 }, 5.65);
+      tl.to("#reveal-body", { opacity: 0, duration: 0.3 }, 5.7);
+      tl.to("#reveal-card", { opacity: 0, duration: 0.35 }, 5.7);
+
+      // Detect (6.0 - 10.0)
+      tl.fromTo("#detect-tag", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 6.1);
+      tl.fromTo("#detect-title", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.6, ease: "power3.out" }, 6.2);
+      tl.fromTo("#detect-visual", { opacity: 0, scale: 0.98 }, { opacity: 1, scale: 1, duration: 0.7, ease: "power3.out" }, 6.2);
+      tl.fromTo("#chip1", { opacity: 0, x: -30 }, { opacity: 1, x: 0, duration: 0.45, ease: "power3.out" }, 6.5);
+      tl.fromTo("#chip2", { opacity: 0, x: -30 }, { opacity: 1, x: 0, duration: 0.45, ease: "power3.out" }, 6.8);
+      tl.fromTo("#chip3", { opacity: 0, x: -30 }, { opacity: 1, x: 0, duration: 0.45, ease: "power3.out" }, 7.1);
+      tl.fromTo("#chip4", { opacity: 0, x: -30 }, { opacity: 1, x: 0, duration: 0.45, ease: "power3.out" }, 7.4);
+      tl.fromTo("#c-sign", { opacity: 0, scale: 0.9 }, { opacity: 1, scale: 1, duration: 0.35, ease: "back.out(1.6)" }, 7.0);
+      tl.fromTo("#c-people", { opacity: 0, scale: 0.9 }, { opacity: 1, scale: 1, duration: 0.35, ease: "back.out(1.6)" }, 7.3);
+      tl.fromTo("#c-bus", { opacity: 0, scale: 0.9 }, { opacity: 1, scale: 1, duration: 0.35, ease: "back.out(1.6)" }, 7.6);
+      tl.to("#detect-tag", { opacity: 0, duration: 0.3 }, 9.55);
+      tl.to("#detect-title", { opacity: 0, duration: 0.3 }, 9.58);
+      tl.to("#chip1", { opacity: 0, duration: 0.25 }, 9.55);
+      tl.to("#chip2", { opacity: 0, duration: 0.25 }, 9.58);
+      tl.to("#chip3", { opacity: 0, duration: 0.25 }, 9.61);
+      tl.to("#chip4", { opacity: 0, duration: 0.25 }, 9.64);
+      tl.to("#detect-visual", { opacity: 0, duration: 0.3 }, 9.65);
+      tl.to("#c-sign", { opacity: 0, duration: 0.2 }, 9.55);
+      tl.to("#c-people", { opacity: 0, duration: 0.2 }, 9.58);
+      tl.to("#c-bus", { opacity: 0, duration: 0.2 }, 9.61);
+
+      // Proof (10.0 - 15.5)
+      tl.fromTo("#proof-tag", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 10.1);
+      tl.fromTo("#proof-title", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.55, ease: "power3.out" }, 10.2);
+      tl.fromTo("#proof-card", { opacity: 0, y: 36 }, { opacity: 1, y: 0, duration: 0.7, ease: "power3.out" }, 10.35);
+      tl.fromTo("#proof-cmd", { opacity: 0 }, { opacity: 1, duration: 0.35 }, 10.8);
+      tl.fromTo("#proof-out", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.6, ease: "power2.out" }, 10.55);
+      tl.fromTo("#proof-acts", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.5, ease: "power2.out" }, 11.0);
+      tl.to("#proof-tag", { opacity: 0, duration: 0.35 }, 15.0);
+      tl.to("#proof-title", { opacity: 0, duration: 0.35 }, 15.05);
+      tl.to("#proof-card", { opacity: 0, y: -10, duration: 0.35 }, 15.18);
+
+      // Outro (15.5 - 20.0)
+      tl.fromTo("#outro-eye", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 15.7);
+      tl.fromTo("#outro-title", { opacity: 0, y: 34 }, { opacity: 1, y: 0, duration: 0.7, ease: "power3.out" }, 15.85);
+      tl.fromTo("#outro-by", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.55, ease: "power3.out" }, 16.2);
+      tl.fromTo("#outro-proof", { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.55, ease: "power3.out" }, 16.55);
+
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

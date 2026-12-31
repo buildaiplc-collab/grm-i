@@ -1,0 +1,863 @@
+{
+  "ok": false,
+  "strict": false,
+  "browserSkipped": false,
+  "lint": {
+    "ok": false,
+    "errorCount": 1,
+    "warningCount": 5,
+    "infoCount": 1,
+    "findings": [
+      {
+        "code": "timeline_track_too_dense",
+        "severity": "info",
+        "message": "This HTML file has 5 timed elements. Smaller sub-compositions keep timelines easier to read, iterate on, and diff.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\ola\\Downloads\\CTM\\brag-output-2026-12-31-154945\\composition\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move coherent scene groups into separate .html files under compositions/ and mount them from the parent with data-composition-src so the timeline stays easier to inspect, revise, and validate."
+      },
+      {
+        "code": "font_family_without_font_face",
+        "severity": "error",
+        "message": "Font family used without @font-face declaration: aptos. These are not in the auto-resolved font list, so the renderer cannot supply them automatically. Text will fall back to a generic font, producing incorrect typography in the video.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\ola\\Downloads\\CTM\\brag-output-2026-12-31-154945\\composition\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Add @font-face { font-family: '...'; src: url('capture/assets/fonts/...woff2'); } for each font family, pointing to the captured .woff2 files, or switch to a Google Fonts family. An OS font such as PingFang SC or Hiragino Sans renders locally from the installed copy, but a cloud render has no copy and refuses it."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<div id=\"scene-hook\"> is a timeline element that contains nested <div id=\"hook\">. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#scene-hook",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\ola\\Downloads\\CTM\\brag-output-2026-12-31-154945\\composition\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <div id=\"scene-hook\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<div id=\"scene-reveal\"> is a timeline element that contains nested <div id=\"reveal\">. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#scene-reveal",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\ola\\Downloads\\CTM\\brag-output-2026-12-31-154945\\composition\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <div id=\"scene-reveal\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<div id=\"scene-detect\"> is a timeline element that contains nested <div id=\"detect\">. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#scene-detect",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\ola\\Downloads\\CTM\\brag-output-2026-12-31-154945\\composition\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <div id=\"scene-detect\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<div id=\"scene-proof\"> is a timeline element that contains nested <div id=\"proof\">. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#scene-proof",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\ola\\Downloads\\CTM\\brag-output-2026-12-31-154945\\composition\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <div id=\"scene-proof\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<div id=\"scene-outro\"> is a timeline element that contains nested <div id=\"outro\">. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#scene-outro",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\ola\\Downloads\\CTM\\brag-output-2026-12-31-154945\\composition\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <div id=\"scene-outro\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      }
+    ],
+    "filesScanned": 1
+  },
+  "runtime": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": []
+  },
+  "layout": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 6,
+    "findings": [
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 7.778,
+        "selector": "#detect-tag",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": 470,
+          "top": -62.52,
+          "right": 677.36,
+          "bottom": -40.52,
+          "width": 207.36,
+          "height": 22
+        },
+        "containerSelector": "#root",
+        "text": "What ADI found",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "top": 62.52
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 470,
+          "y": -62.52,
+          "width": 207.36,
+          "height": 22
+        },
+        "firstSeen": 7.778,
+        "lastSeen": 7.778,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          7.778
+        ]
+      },
+      {
+        "code": "text_box_overflow",
+        "severity": "info",
+        "time": 7.778,
+        "selector": "#detect-title",
+        "message": "Text extends outside its nearest visual/container box.",
+        "rect": {
+          "left": 470,
+          "top": -8.52,
+          "right": 860.92,
+          "bottom": 127,
+          "width": 390.92,
+          "height": 135.52
+        },
+        "containerSelector": "#root",
+        "text": "Seen. Understood.",
+        "fixHint": "Text is 391px x 136px inside 1920px x 1080px and overflows by up to 9px; increase the container height to at least ~1089px, or allow wrapping with max-width/fitTextFontSize.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "top": 8.52
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 470,
+          "y": -8.52,
+          "width": 390.92,
+          "height": 135.52
+        },
+        "firstSeen": 7.778,
+        "lastSeen": 7.778,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          7.778
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 7.778,
+        "selector": "#detect-title",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": 470,
+          "top": -23.52,
+          "right": 860.92,
+          "bottom": 145,
+          "width": 390.92,
+          "height": 168.52
+        },
+        "containerSelector": "#root",
+        "text": "Seen. Understood.",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "top": 23.52
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 470,
+          "y": -23.52,
+          "width": 390.92,
+          "height": 168.52
+        },
+        "firstSeen": 7.778,
+        "lastSeen": 7.778,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          7.778
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 7.778,
+        "selector": "#detect-visual > div:nth-of-type(1) > div:nth-of-type(1)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": 570.06,
+          "top": 1108.52,
+          "right": 826.53,
+          "bottom": 1142.52,
+          "width": 256.47,
+          "height": 34
+        },
+        "containerSelector": "#root",
+        "text": "vision analysis",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "bottom": 62.52
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 570.06,
+          "y": 1108.52,
+          "width": 256.47,
+          "height": 34
+        },
+        "firstSeen": 7.778,
+        "lastSeen": 7.778,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          7.778
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 7.778,
+        "selector": "#detect-visual > div:nth-of-type(1) > div:nth-of-type(1) > b:nth-of-type(1)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": 516,
+          "top": 1108.52,
+          "right": 570.06,
+          "bottom": 1142.52,
+          "width": 54.06,
+          "height": 34
+        },
+        "containerSelector": "#root",
+        "text": "ADI",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "bottom": 62.52
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 516,
+          "y": 1108.52,
+          "width": 54.06,
+          "height": 34
+        },
+        "firstSeen": 7.778,
+        "lastSeen": 7.778,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          7.778
+        ]
+      },
+      {
+        "code": "panel_out_of_canvas",
+        "severity": "info",
+        "time": 7.778,
+        "selector": "#detect-visual > div:nth-of-type(1)",
+        "message": "Painted panel extends outside the composition canvas.",
+        "rect": {
+          "left": 470,
+          "top": 542.52,
+          "right": 1450,
+          "bottom": 1182.52,
+          "width": 980,
+          "height": 640
+        },
+        "containerSelector": "#root",
+        "text": "ADI vision analysis",
+        "fixHint": "Move the panel inward, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "bottom": 102.52
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 470,
+          "y": 542.52,
+          "width": 980,
+          "height": 640
+        },
+        "firstSeen": 7.778,
+        "lastSeen": 7.778,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          7.778
+        ]
+      }
+    ],
+    "duration": 20,
+    "samples": [
+      1.111,
+      3.333,
+      5.556,
+      7.778,
+      10,
+      12.222,
+      14.444,
+      16.667,
+      18.889,
+      19.967
+    ],
+    "transitionSamples": [],
+    "transitionSamplesDropped": 0,
+    "tolerance": 2,
+    "totalIssueCount": 6,
+    "truncated": false,
+    "faceCheck": {
+      "ran": true,
+      "candidates": 0,
+      "faces": 0
+    }
+  },
+  "motion": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": [],
+    "enabled": false,
+    "samples": 0
+  },
+  "contrast": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": [],
+    "enabled": true,
+    "samples": [
+      1.111,
+      5.556,
+      10,
+      14.444,
+      18.889
+    ],
+    "checked": 43,
+    "passed": 43
+  },
+  "craft": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 6,
+    "infoCount": 0,
+    "findings": [
+      {
+        "code": "film_silent",
+        "severity": "warning",
+        "message": "This 20 s film has no sound source (no <audio>, no <video> with sound): add a music bed and sounds on the visible actions unless the person asked for silence; see references/sound.md.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0
+      },
+      {
+        "code": "line_unread",
+        "severity": "warning",
+        "message": "\"A vision model that looks at an image and explains what i...\" (13 words) is on screen 1.83 s (±0.01 s), under its 3.30 s floor: hold it about 0.5 s + 0.3 s a word (4.40 s here) before it leaves or changes, or, if it is a caption timed to speech, put data-track-kind=\"captions\" on its clip or host so this check skips it; see references/motion.md.",
+        "text": "A vision model that looks at an image and explains what it sees.",
+        "selector": "#hook-sub",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 580,
+          "y": 612.68,
+          "width": 875.31,
+          "height": 88.59000000000003
+        },
+        "time": 0.672,
+        "words": 13,
+        "seconds": 1.828,
+        "floorSeconds": 3.3,
+        "measured": [
+          {
+            "time": 0.375,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 0.5,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 0.625,
+            "opacity": 0.29,
+            "heightPx": 89
+          },
+          {
+            "time": 0.75,
+            "opacity": 0.77,
+            "heightPx": 89
+          },
+          {
+            "time": 0.875,
+            "opacity": 0.95,
+            "heightPx": 89
+          },
+          {
+            "time": 1,
+            "opacity": 1,
+            "heightPx": 89
+          },
+          {
+            "time": 1.125,
+            "opacity": 1,
+            "heightPx": 89
+          },
+          {
+            "time": 2,
+            "opacity": 1,
+            "heightPx": 89
+          },
+          {
+            "time": 2.125,
+            "opacity": 1,
+            "heightPx": 89
+          },
+          {
+            "time": 2.25,
+            "opacity": 1,
+            "heightPx": 89
+          },
+          {
+            "time": 2.375,
+            "opacity": 0.98,
+            "heightPx": 89
+          },
+          {
+            "time": 2.5,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 2.625,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 2.75,
+            "opacity": null,
+            "heightPx": null
+          }
+        ]
+      },
+      {
+        "code": "text_below_floor",
+        "severity": "warning",
+        "message": "Type floor is 28 px (2.6% of the 1080 px short side, what a phone can read) and 2 text elements stay under it for 0.5 s or more, all at about 18 px (e.g. \"Real test\"): set reading text to at least 28 px, or put data-layout-ignore on text that is texture rather than reading; see references/look.md.",
+        "text": "Real test",
+        "selector": "#reveal-tag",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 470,
+          "y": 68,
+          "width": 129.89,
+          "height": 22
+        },
+        "time": 2.75,
+        "times": [
+          2.75,
+          10.25
+        ],
+        "fontPx": 18,
+        "floorPx": 28,
+        "seconds": 3,
+        "elements": [
+          {
+            "selector": "#reveal-tag",
+            "text": "Real test",
+            "fontPx": 18,
+            "time": 2.75,
+            "seconds": 3,
+            "sourceFile": "index.html"
+          },
+          {
+            "selector": "#proof-tag",
+            "text": "Proof of test",
+            "fontPx": 18,
+            "time": 10.25,
+            "seconds": 5,
+            "sourceFile": "index.html"
+          }
+        ]
+      },
+      {
+        "code": "line_unread",
+        "severity": "warning",
+        "message": "\"I see 4 people. I also see 1 bus. Other objects: 1 stop s...\" (20 words) is on screen 4.27 s (±0.01 s), under its 4.88 s floor: hold it about 0.5 s + 0.3 s a word (6.50 s here) before it leaves or changes, or, if it is a caption timed to speech, put data-track-kind=\"captions\" on its clip or host so this check skips it; see references/motion.md.",
+        "text": "I see 4 people. I also see 1 bus. Other objects: 1 stop sign. I can read text: EMI, Madrid'.",
+        "selector": "#proof-out",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 325,
+          "y": 594.5,
+          "width": 1225.86,
+          "height": 106
+        },
+        "time": 10.969,
+        "words": 20,
+        "seconds": 4.266,
+        "floorSeconds": 4.875,
+        "measured": [
+          {
+            "time": 10.625,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 10.75,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 10.875,
+            "opacity": 0.26,
+            "heightPx": 106
+          },
+          {
+            "time": 11,
+            "opacity": 0.64,
+            "heightPx": 106
+          },
+          {
+            "time": 11.125,
+            "opacity": 0.81,
+            "heightPx": 106
+          },
+          {
+            "time": 11.25,
+            "opacity": 0.94,
+            "heightPx": 106
+          },
+          {
+            "time": 11.375,
+            "opacity": 0.99,
+            "heightPx": 106
+          },
+          {
+            "time": 14.75,
+            "opacity": 1,
+            "heightPx": 106
+          },
+          {
+            "time": 14.875,
+            "opacity": 1,
+            "heightPx": 106
+          },
+          {
+            "time": 15,
+            "opacity": 1,
+            "heightPx": 106
+          },
+          {
+            "time": 15.125,
+            "opacity": 1,
+            "heightPx": 106
+          },
+          {
+            "time": 15.25,
+            "opacity": 0.44,
+            "heightPx": 106
+          },
+          {
+            "time": 15.375,
+            "opacity": 0.11,
+            "heightPx": 106
+          },
+          {
+            "time": 15.5,
+            "opacity": null,
+            "heightPx": null
+          }
+        ]
+      },
+      {
+        "code": "text_below_floor",
+        "severity": "warning",
+        "message": "Type floor is 28 px (2.6% of the 1080 px short side, what a phone can read) and 8 text elements stay under it for 0.5 s or more, all at about 22 px (e.g. \"person_present\"): set reading text to at least 28 px, or put data-layout-ignore on text that is texture rather than reading; see references/look.md.",
+        "text": "person_present",
+        "selector": "#proof-acts > div:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 344,
+          "y": 746.82,
+          "width": 165.3,
+          "height": 27
+        },
+        "time": 11.625,
+        "times": [
+          11.625,
+          11.625,
+          11.625,
+          11.625,
+          11.625,
+          11.625,
+          11.625,
+          11.625
+        ],
+        "fontPx": 22,
+        "floorPx": 28,
+        "seconds": 3.625,
+        "elements": [
+          {
+            "selector": "#proof-acts > div:nth-of-type(1)",
+            "text": "person_present",
+            "fontPx": 22,
+            "time": 11.625,
+            "seconds": 3.625,
+            "sourceFile": "index.html"
+          },
+          {
+            "selector": "#proof-acts > div:nth-of-type(1) > em:nth-of-type(1)",
+            "text": "0.971",
+            "fontPx": 22,
+            "time": 11.625,
+            "seconds": 3.625,
+            "sourceFile": "index.html"
+          },
+          {
+            "selector": "#proof-acts > div:nth-of-type(2)",
+            "text": "vehicle_present",
+            "fontPx": 22,
+            "time": 11.625,
+            "seconds": 3.625,
+            "sourceFile": "index.html"
+          },
+          {
+            "selector": "#proof-acts > div:nth-of-type(2) > em:nth-of-type(1)",
+            "text": "0.622",
+            "fontPx": 22,
+            "time": 11.625,
+            "seconds": 3.625,
+            "sourceFile": "index.html"
+          },
+          {
+            "selector": "#proof-acts > div:nth-of-type(3)",
+            "text": "text_present",
+            "fontPx": 22,
+            "time": 11.625,
+            "seconds": 3.625,
+            "sourceFile": "index.html"
+          },
+          {
+            "selector": "#proof-acts > div:nth-of-type(3) > em:nth-of-type(1)",
+            "text": "1.000",
+            "fontPx": 22,
+            "time": 11.625,
+            "seconds": 3.625,
+            "sourceFile": "index.html"
+          },
+          {
+            "selector": "#proof-acts > div:nth-of-type(4)",
+            "text": "scene_nonempty",
+            "fontPx": 22,
+            "time": 11.625,
+            "seconds": 3.625,
+            "sourceFile": "index.html"
+          },
+          {
+            "selector": "#proof-acts > div:nth-of-type(4) > em:nth-of-type(1)",
+            "text": "0.996",
+            "fontPx": 22,
+            "time": 11.625,
+            "seconds": 3.625,
+            "sourceFile": "index.html"
+          }
+        ]
+      },
+      {
+        "code": "text_below_floor",
+        "severity": "warning",
+        "message": "Type floor is 28 px (2.6% of the 1080 px short side, what a phone can read) and \"Proof of test\" renders at 24 px for 3.25 s: set reading text to at least 28 px, or put data-layout-ignore on text that is texture rather than reading; see references/look.md.",
+        "text": "Proof of test",
+        "selector": "#outro-proof",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 697.66,
+          "y": 672.43,
+          "width": 220.39,
+          "height": 29
+        },
+        "time": 16.75,
+        "times": [
+          16.75
+        ],
+        "fontPx": 24,
+        "floorPx": 28,
+        "seconds": 3.25,
+        "elements": [
+          {
+            "selector": "#outro-proof",
+            "text": "Proof of test",
+            "fontPx": 24,
+            "time": 16.75,
+            "seconds": 3.25,
+            "sourceFile": "index.html"
+          }
+        ]
+      }
+    ],
+    "enabled": true,
+    "step": 0.125,
+    "samples": 160
+  },
+  "audio": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 1,
+    "findings": [
+      {
+        "code": "audio_none",
+        "severity": "info",
+        "message": "The film has no sound: no clip in it plays audio.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0
+      }
+    ]
+  },
+  "hdr": {
+    "autoPromotion": null,
+    "inspection": "available"
+  },
+  "snapshots": {
+    "enabled": false,
+    "files": [],
+    "times": [],
+    "findingFiles": []
+  }
+}

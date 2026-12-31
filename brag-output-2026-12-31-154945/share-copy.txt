@@ -1,0 +1,8 @@
+ADI Vision Model — built by Renderon Lab.
+
+One test image in. One clear answer out.
+"I see 4 people. I also see 1 bus. Other objects: 1 stop sign."
+
+Proof of test.
+
+#ADI #RenderonLab #VisionModel #AI #MachineLearning #ComputerVision #BuildInPublic #ProofOfTest

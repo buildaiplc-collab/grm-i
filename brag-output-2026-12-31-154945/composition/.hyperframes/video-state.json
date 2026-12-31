@@ -1,0 +1,241 @@
+{
+  "version": 1,
+  "historyId": "5179d876-3ba4-479b-a11c-daf92c4aa493",
+  "currentRevision": "8a0fca95-f770-4d7e-a25f-24e07cfde5dd",
+  "pendingChanges": false,
+  "files": {
+    "AGENTS.md": {
+      "hash": "7aceedd0bf70429a92b51b3574c17287dd1fad5cf5f820bf4bf2807ba6f44fd8",
+      "content": "C:\\Users\\ola\\.cache\\hyperframes\\history\\5179d876-3ba4-479b-a11c-daf92c4aa493\\blobs\\7a\\7aceedd0bf70429a92b51b3574c17287dd1fad5cf5f820bf4bf2807ba6f44fd8"
+    },
+    "CLAUDE.md": {
+      "hash": "90a2f8510f7b1bd050abdcb843fd702e4618d17ee3209b92e0406c9c5330b1bc",
+      "content": "C:\\Users\\ola\\.cache\\hyperframes\\history\\5179d876-3ba4-479b-a11c-daf92c4aa493\\blobs\\90\\90a2f8510f7b1bd050abdcb843fd702e4618d17ee3209b92e0406c9c5330b1bc"
+    },
+    "hyperframes.json": {
+      "hash": "53dbce1e19aa713cbb12ee0bc4d206143b45ab15e6ffbfcaa8f69572d4d24d50",
+      "content": "C:\\Users\\ola\\.cache\\hyperframes\\history\\5179d876-3ba4-479b-a11c-daf92c4aa493\\blobs\\53\\53dbce1e19aa713cbb12ee0bc4d206143b45ab15e6ffbfcaa8f69572d4d24d50"
+    },
+    "index.html": {
+      "hash": "76d9f08e7bbb0f0e3cc2ad249c9764647dbbda7cc5df5765bc536a3ae80089a5",
+      "content": "C:\\Users\\ola\\.cache\\hyperframes\\history\\5179d876-3ba4-479b-a11c-daf92c4aa493\\blobs\\76\\76d9f08e7bbb0f0e3cc2ad249c9764647dbbda7cc5df5765bc536a3ae80089a5"
+    },
+    "meta.json": {
+      "hash": "70ccf983c070b8c67cb62d7c3b4a04c958508e6b14ed0df3db3a6062b90638c8",
+      "content": "C:\\Users\\ola\\.cache\\hyperframes\\history\\5179d876-3ba4-479b-a11c-daf92c4aa493\\blobs\\70\\70ccf983c070b8c67cb62d7c3b4a04c958508e6b14ed0df3db3a6062b90638c8"
+    },
+    "package.json": {
+      "hash": "463699764452f9fc117768facf923e8f331550272592250a133102d39dccad7e",
+      "content": "C:\\Users\\ola\\.cache\\hyperframes\\history\\5179d876-3ba4-479b-a11c-daf92c4aa493\\blobs\\46\\463699764452f9fc117768facf923e8f331550272592250a133102d39dccad7e"
+    },
+    "public/bus.jpg": {
+      "hash": "c02019c4979c191eb739ddd944445ef408dad5679acab6fd520ef9d434bfbc63",
+      "content": "C:\\Users\\ola\\.cache\\hyperframes\\history\\5179d876-3ba4-479b-a11c-daf92c4aa493\\blobs\\c0\\c02019c4979c191eb739ddd944445ef408dad5679acab6fd520ef9d434bfbc63"
+    }
+  },
+  "revisions": {
+    "76966417-5402-41e7-aa59-7b4245ef4c67": {
+      "actor": {
+        "kind": "outside",
+        "name": "Outside"
+      },
+      "label": "Changed outside the app",
+      "startedAt": 1798728887337,
+      "endedAt": 1798728887341,
+      "files": {
+        "index.html": {
+          "before": "C:\\Users\\ola\\.cache\\hyperframes\\history\\5179d876-3ba4-479b-a11c-daf92c4aa493\\blobs\\8b\\8b435fd18088d7a3860cf70b5c7d666b775b16c5fbbc9597618ef2b1bcd232d8",
+          "after": "C:\\Users\\ola\\.cache\\hyperframes\\history\\5179d876-3ba4-479b-a11c-daf92c4aa493\\blobs\\1b\\1b4ce4ed4d81426f3fb4000880215c6e2bfbf9fab539aabf88b5b737131980ed"
+        }
+      }
+    },
+    "8a0fca95-f770-4d7e-a25f-24e07cfde5dd": {
+      "actor": {
+        "kind": "outside",
+        "name": "Outside"
+      },
+      "label": "Changed outside the app",
+      "startedAt": 1798728996775,
+      "endedAt": 1798728996778,
+      "files": {
+        "index.html": {
+          "before": "C:\\Users\\ola\\.cache\\hyperframes\\history\\5179d876-3ba4-479b-a11c-daf92c4aa493\\blobs\\1b\\1b4ce4ed4d81426f3fb4000880215c6e2bfbf9fab539aabf88b5b737131980ed",
+          "after": "C:\\Users\\ola\\.cache\\hyperframes\\history\\5179d876-3ba4-479b-a11c-daf92c4aa493\\blobs\\76\\76d9f08e7bbb0f0e3cc2ad249c9764647dbbda7cc5df5765bc536a3ae80089a5"
+        }
+      }
+    }
+  },
+  "checks": {
+    "latest": {
+      "revision": "8a0fca95-f770-4d7e-a25f-24e07cfde5dd",
+      "id": "ac04ba1a-fcdd-4e96-b079-15180c6b864f"
+    },
+    "revisions": {
+      "76966417-5402-41e7-aa59-7b4245ef4c67": [
+        {
+          "id": "26a2674d-0b19-4de7-8b33-f3ab687e3725",
+          "scope": "project",
+          "report": "C:\\Users\\ola\\Downloads\\CTM\\brag-output-2026-12-31-154945\\composition\\.hyperframes\\artifacts\\checks\\26a2674d-0b19-4de7-8b33-f3ab687e3725.json",
+          "metadata": {
+            "ok": false,
+            "browserSkipped": false,
+            "options": {
+              "samples": 9,
+              "atTransitions": false,
+              "maxIssues": 80,
+              "collapseStatic": true,
+              "tolerance": 2,
+              "timeout": 45000,
+              "cache": true,
+              "contrast": true,
+              "craft": true,
+              "faces": true,
+              "strict": false,
+              "snapshots": false,
+              "safeZones": [
+                "tiktok",
+                "reels",
+                "shorts"
+              ],
+              "browserGpuMode": "auto",
+              "includeUnmounted": false
+            }
+          },
+          "createdAt": 1798728902054,
+          "contentHash": "09a2ff0841e0f01e25716aa7890897b9ffd9ace2b64b35ee75aa14aba408dc8d",
+          "revision": "76966417-5402-41e7-aa59-7b4245ef4c67",
+          "inputFingerprint": "9e4fe9e463e567cf4a31449ddd6e5486a6a76b3b0654a49ff1fbdc8341e13107",
+          "inputScope": "local-project-files",
+          "attribution": "recorded-revision"
+        }
+      ],
+      "8a0fca95-f770-4d7e-a25f-24e07cfde5dd": [
+        {
+          "id": "ac04ba1a-fcdd-4e96-b079-15180c6b864f",
+          "scope": "project",
+          "report": "C:\\Users\\ola\\Downloads\\CTM\\brag-output-2026-12-31-154945\\composition\\.hyperframes\\artifacts\\checks\\ac04ba1a-fcdd-4e96-b079-15180c6b864f.json",
+          "metadata": {
+            "ok": true,
+            "browserSkipped": false,
+            "options": {
+              "samples": 9,
+              "atTransitions": false,
+              "maxIssues": 80,
+              "collapseStatic": true,
+              "tolerance": 2,
+              "timeout": 45000,
+              "cache": true,
+              "contrast": true,
+              "craft": true,
+              "faces": true,
+              "strict": false,
+              "snapshots": false,
+              "safeZones": [
+                "tiktok",
+                "reels",
+                "shorts"
+              ],
+              "browserGpuMode": "auto",
+              "includeUnmounted": false
+            }
+          },
+          "createdAt": 1798729019506,
+          "contentHash": "e91fa2b7998e9d0014956cda883630ee679d57ea0182798257e5fbe00d5ec2d0",
+          "revision": "8a0fca95-f770-4d7e-a25f-24e07cfde5dd",
+          "inputFingerprint": "f8c097e13b4558dcf4fdac89df821e21a9348163a0f0a352b504fa83bc75129c",
+          "inputScope": "local-project-files",
+          "attribution": "recorded-revision"
+        }
+      ]
+    },
+    "unversioned": [
+      {
+        "id": "251cccbc-2333-49af-91c3-a12ed0348cbd",
+        "scope": "project",
+        "report": "C:\\Users\\ola\\Downloads\\CTM\\brag-output-2026-12-31-154945\\composition\\.hyperframes\\artifacts\\checks\\251cccbc-2333-49af-91c3-a12ed0348cbd.json",
+        "metadata": {
+          "ok": false,
+          "browserSkipped": false,
+          "options": {
+            "samples": 9,
+            "atTransitions": false,
+            "maxIssues": 80,
+            "collapseStatic": true,
+            "tolerance": 2,
+            "timeout": 45000,
+            "cache": true,
+            "contrast": true,
+            "craft": true,
+            "faces": true,
+            "strict": false,
+            "snapshots": false,
+            "safeZones": [
+              "tiktok",
+              "reels",
+              "shorts"
+            ],
+            "browserGpuMode": "auto",
+            "includeUnmounted": false
+          }
+        },
+        "createdAt": 1798728806538,
+        "contentHash": "9d10503175e1e4b1ec060c39149e0c65d88ed51d8cc9e159af21009426b505d6",
+        "revision": null,
+        "inputFingerprint": "b18af291204de2723dc4ba050141d164b1e5a561e239f751cd9f791660b38b7c",
+        "inputScope": "local-project-files",
+        "attribution": "unversioned"
+      }
+    ]
+  },
+  "snapshots": {
+    "latest": {
+      "revision": "8a0fca95-f770-4d7e-a25f-24e07cfde5dd",
+      "id": "1786509e-35c0-4dd7-9b95-aa2ea594d984-1"
+    },
+    "revisions": {
+      "8a0fca95-f770-4d7e-a25f-24e07cfde5dd": [
+        {
+          "scope": "full",
+          "id": "1786509e-35c0-4dd7-9b95-aa2ea594d984-0",
+          "image": "C:\\Users\\ola\\Downloads\\CTM\\brag-output-2026-12-31-154945\\brag.jpg\\frame-00-at-1.2s.png",
+          "time": 1.2,
+          "metadata": {
+            "width": 1920,
+            "height": 1080,
+            "zoomScale": 1,
+            "browserGpuMode": "auto",
+            "warnings": [],
+            "partial": false
+          },
+          "createdAt": 1798729091434,
+          "contentHash": "f33850e57d8b588b8a60614a7773576e942d20b16d0687fb488424fdc8d7c433",
+          "revision": "8a0fca95-f770-4d7e-a25f-24e07cfde5dd",
+          "inputFingerprint": "f8c097e13b4558dcf4fdac89df821e21a9348163a0f0a352b504fa83bc75129c",
+          "inputScope": "local-project-files",
+          "attribution": "recorded-revision"
+        },
+        {
+          "scope": "full",
+          "id": "1786509e-35c0-4dd7-9b95-aa2ea594d984-1",
+          "image": "C:\\Users\\ola\\Downloads\\CTM\\brag-output-2026-12-31-154945\\brag.jpg\\frame-01-at-19.75s.png",
+          "time": 19.75,
+          "metadata": {
+            "width": 1920,
+            "height": 1080,
+            "zoomScale": 1,
+            "browserGpuMode": "auto",
+            "warnings": [],
+            "partial": false
+          },
+          "createdAt": 1798729091435,
+          "contentHash": "966722e6082b3bbd221c5656d9ec1cefcb5214ef46d5af5df400bc433d3d4a29",
+          "revision": "8a0fca95-f770-4d7e-a25f-24e07cfde5dd",
+          "inputFingerprint": "f8c097e13b4558dcf4fdac89df821e21a9348163a0f0a352b504fa83bc75129c",
+          "inputScope": "local-project-files",
+          "attribution": "recorded-revision"
+        }
+      ]
+    },
+    "unversioned": []
+  }
+}
